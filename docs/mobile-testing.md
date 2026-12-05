@@ -2,9 +2,11 @@
 
 ## Shared web and mobile accounts
 
-Mobile now uses the real backend by default. The local `apps/mobile/.env` has `EXPO_PUBLIC_DEMO_MODE=false` and points API and Socket.IO to this PC's current Wi-Fi address, `192.168.110.175:3000`. Keep the phone on the same Wi-Fi. Update both URLs if the PC's address changes; Android emulators can use `10.0.2.2`, and local browser previews can use `localhost`.
+Mobile uses the real backend by default. Set `EXPO_PUBLIC_DEMO_MODE=false` and configure API and Socket.IO URLs for the environment being built. Local device testing can use the development computer's Wi-Fi address (both devices must be on that network); Android emulators can use `10.0.2.2`, and local browser previews can use `localhost`. Store builds need public HTTPS URLs and must use the deployed API/database.
 
-The web and mobile apps must point to the same API/database. An admin creates an active client on the web with a username and password, then creates/assigns vehicles to that client. Mobile accepts that username (or email) and the same password. It calls `/api/v1/auth/login` with `identifier` and `/api/v1/vehicles` using the returned token. The API scopes the inventory to the logged-in account. An empty account shows no vehicles; it does not fall back to sample data.
+The web and mobile apps must point to the same API/database. This is especially important for store builds: a web app opened at `127.0.0.1` uses the local computer's API/database, while a Play Store build uses the deployed HTTPS API configured at build time. Accounts created only in the local database will not exist in the deployed database. Create or verify the Super Admin account in the database used by the deployed API, and configure the web app to use that same API when validating store-build logins. Mobile login accepts usernames or email addresses for active accounts of supported roles, including Super Admin.
+
+For client accounts, an admin creates an active client on the web with a username and password, then creates/assigns vehicles to that client. Mobile accepts that username (or email) and the same password. It calls `/api/v1/auth/login` with `identifier` and `/api/v1/vehicles` using the returned token. The API scopes the inventory to the logged-in account. An empty account shows no vehicles; it does not fall back to sample data.
 
 The mobile dashboard refreshes the fleet every 30 seconds while active and online, when returning to the foreground, and on pull-to-refresh. Web additions and vehicle type changes therefore appear without signing in again. GPS updates use the existing authenticated Socket.IO connection.
 

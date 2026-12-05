@@ -15,6 +15,7 @@ coverage/
 apps/mobile/google-services.json
 apps/mobile/android/app/google-services.json
 apps/mobile/credentials.json
+apps/mobile/credentials/
 **/*firebase-adminsdk*.json
 **/*service-account*.json
 **/*.p8
