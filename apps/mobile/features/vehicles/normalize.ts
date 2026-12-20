@@ -32,7 +32,7 @@ export const vehicleSchema = z.object({
   vehicle_type: z.string().nullable().default(null), odometer: numeric.nullable().default(null),
   active: z.boolean(), protocol: z.string().optional(),
   remark:z.string().nullable().optional(),mileage:nullableNumber,overspeed_limit:nullableNumber,
-  billing_start:z.string().nullable().optional(),billing_due:z.string().nullable().optional(),
+  billing_start:z.string().nullable().optional(),billing_due:z.string().nullable().optional(),relay_configured:z.boolean().nullable().optional(),
 });
 export function normalizeVehicles(input: unknown): Vehicle[] {
   return z.array(vehicleSchema).parse(input);

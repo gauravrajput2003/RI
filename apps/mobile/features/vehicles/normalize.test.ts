@@ -20,3 +20,10 @@ it('preserves daily metrics and the state transition timestamp from PostgreSQL',
   expect(normalizeLocation({server_received_at:'2026-10-09T04:00:00Z',today_distance_km:'1.25',today_max_speed:'67',status_since_at:'2026-10-09T03:50:00Z'}))
     .toMatchObject({today_distance_km:1.25,today_max_speed:67,status_since_at:'2026-10-09T03:50:00Z'});
 });
+
+it('keeps the relay flag from the vehicle API so Lock can be gated',()=>{
+  const base={id:'v',vehicle_number:'HR1',active:true};
+  expect(normalizeVehicles([{...base,relay_configured:true}])[0].relay_configured).toBe(true);
+  expect(normalizeVehicles([{...base,relay_configured:false}])[0].relay_configured).toBe(false);
+  expect(normalizeVehicles([base])[0].relay_configured).toBeUndefined();
+});

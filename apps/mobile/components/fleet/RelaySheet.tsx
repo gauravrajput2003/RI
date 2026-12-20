@@ -9,10 +9,10 @@ import {useRuntimeStore} from '../../store/runtimeStore';
 import {config} from '../../constants/config';
 import type {StreetVehicle} from './StreetViewSheet';
 
-export function RelaySheet({vehicle,onClose}:{vehicle:StreetVehicle|null;onClose():void}){
+export function RelaySheet({vehicle,onClose}:{vehicle:(StreetVehicle&{relay_configured?:boolean|null})|null;onClose():void}){
  const [focused,setFocused]=useState(false);
  useFocusEffect(useCallback(()=>{setFocused(true);return()=>setFocused(false);},[]));
- return vehicle&&focused?<RelayDialog key={vehicle.id} vehicle={vehicle} onClose={onClose}/>:null;
+ return vehicle&&vehicle.relay_configured===true&&focused?<RelayDialog key={vehicle.id} vehicle={vehicle} onClose={onClose}/>:null;
 }
 function RelayDialog({vehicle,onClose}:{vehicle:StreetVehicle;onClose():void}){
  const current=useVehicleRelay(vehicle.id),account=useAccount(),caps=capabilities(account.data),online=useRuntimeStore(state=>state.online);

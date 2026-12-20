@@ -54,7 +54,7 @@ export default function Dashboard() {
     else if (name === 'Play Back') { router.push({ pathname: '/(app)/playback' as never, params: { vehicleId: vehicle.id, vehicleNumber: vehicle.vehicle_number } }); }
     else if (name === 'Driver') { setDriverVehicle(vehicle); }
     else if (name === 'Parking') { setParkingVehicle(vehicle); }
-    else if (name === 'Lock') { setRelayVehicle(vehicle); }
+    else if (name === 'Lock') { if (vehicle.relay_configured === true) setRelayVehicle(vehicle); }
     else if (name === 'NearBy') { setNearbyVehicle(vehicle); }
     else if (name === 'Street View') { setStreetVehicle(vehicle); }
     else if (name === 'Share') { setShareVehicle(vehicle); }
@@ -71,7 +71,7 @@ export default function Dashboard() {
         refreshing={query.isRefetching} onRefresh={() => { void query.refetch(); void cache.invalidateQueries({queryKey:announcementInboxKey}); }}
         ListEmptyComponent={<Text style={styles.empty}>{vehicles.length ? 'No vehicles match this filter.' : 'No vehicles assigned to your account yet.'}</Text>}
         ListFooterComponent={query.hasNextPage ? <Pressable accessibilityRole="button" disabled={query.isFetchingNextPage} onPress={() => { void query.fetchNextPage(); }} style={styles.more}><Text>Load more vehicles</Text></Pressable> : null} />}
-    <BikeActions vehicle={selected?.vehicle_number ?? null} onClose={() => setSelected(null)} onAction={action} />
+    <BikeActions vehicle={selected?.vehicle_number ?? null} relayConfigured={selected?.relay_configured} onClose={() => setSelected(null)} onAction={action} />
     <ShareSheet vehicleNumber={shareVehicle?.vehicle_number??null} vehicleId={shareVehicle?.id} onClose={() => setShareVehicle(null)} />
     <ReportSheet visible={Boolean(reportVehicle)} onClose={()=>setReportVehicle(null)} onSelect={kind=>{if(!reportVehicle)return;const vehicle=reportVehicle;setReportVehicle(null);router.push({pathname:'/(app)/report',params:{kind,vehicleId:vehicle.id,vehicleNumber:vehicle.vehicle_number}});}}/>
     <DriverSheet vehicle={driverVehicle} onClose={()=>setDriverVehicle(null)}/>
