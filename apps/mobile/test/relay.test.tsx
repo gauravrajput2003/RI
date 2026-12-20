@@ -11,7 +11,7 @@ vi.mock('../constants/config',()=>({config:{demoMode:false}}));
 vi.mock('expo-router',async()=>{const {useEffect}=await import('react');return {useFocusEffect:(fn:()=>void|(()=>void))=>useEffect(fn,[fn])};});
 vi.mock('react-native',()=>({ActivityIndicator:'ActivityIndicator',Modal:'Modal',Pressable:'Pressable',ScrollView:'ScrollView',Text:'Text',View:'View',StyleSheet:{create:(s:unknown)=>s}}));
 Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
-const vehicle={id:'selected',vehicle_number:'SELECTED-REG'};
+const vehicle={id:'selected',vehicle_number:'SELECTED-REG',relay_configured:true};
 const fixture=():VehicleRelay=>({vehicleId:vehicle.id,vehicleNumber:vehicle.vehicle_number,vehicleType:'Car',configured:true,protocol:'GT06',state:'unknown',stateMessage:'Relay state is not confirmed by this tracker adapter.',canLock:false,canUnlock:false,code:'RELAY_UNSUPPORTED',message:'This tracker does not support remote relay control.',history:[],requestKey:'server-key'});
 beforeEach(()=>{vi.resetAllMocks();state.data=fixture();state.isLoading=false;state.isError=false;state.isFetching=false;state.online=true;state.canEdit=true;state.error=undefined;});
 async function render(){let tree!:ReactTestRenderer;await act(async()=>{tree=create(<RelaySheet vehicle={vehicle} onClose={vi.fn()}/>)});return tree;}

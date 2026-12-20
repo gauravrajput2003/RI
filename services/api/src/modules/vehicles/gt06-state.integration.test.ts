@@ -20,6 +20,7 @@ beforeAll(async()=>{
     CREATE FUNCTION ST_MakePoint(double precision,double precision) RETURNS point LANGUAGE SQL AS 'SELECT point($1,$2)';
     CREATE FUNCTION ST_SetSRID(point,integer) RETURNS point LANGUAGE SQL AS 'SELECT $1';`);
   await db.exec(await readFile(new URL('../../../../../database/migrations/023_device_state_since.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../../../../../database/migrations/035_device_terminal_status.sql',import.meta.url),'utf8'));
   ({mergeCurrentLocation:mergeLocation,mergeHeartbeat}=await importTracker());
 },30000);
 beforeEach(async()=>{await db.exec("TRUNCATE devices,device_status;INSERT INTO devices(id,identity_type,identity_value,active) VALUES('d','IMEI','test',true)")});

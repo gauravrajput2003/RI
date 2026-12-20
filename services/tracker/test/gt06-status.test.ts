@@ -44,7 +44,7 @@ describe('GT06 v1.8.1 status fields',()=>{
   it('respects the 0x16 LBS length prefix',()=>{
     const gps=fixture('location').subarray(4,22);
     const body=Buffer.concat([gps,Buffer.from([9,1,0xcc,0,0,1,0,0,1,0x46,6,4,0,2])]);
-    expect(decoder.decode(packet(0x16,body),new Date()).location?.metadata).toEqual({cell:{mcc:460,mnc:0,lac:1,cellId:1}});
+    expect(decoder.decode(packet(0x16,body),new Date()).location?.metadata).toMatchObject({cell:{mcc:460,mnc:0,lac:1,cellId:1}});
     body[18]=0;expect(decoder.decode(packet(0x16,body),new Date()).location?.metadata).toEqual({});
   });
 });

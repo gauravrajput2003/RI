@@ -50,6 +50,11 @@ export const vehicleActivityJoin = `LEFT JOIN LATERAL (
     CASE WHEN status.updated_at>=assign.assigned_at THEN status.current_ignition END AS current_ignition,
     CASE WHEN status.updated_at>=assign.assigned_at THEN status.current_speed END AS current_speed,
     CASE WHEN status.state_since_at>=assign.assigned_at THEN status.state_since_at END AS status_since_at,
+    CASE WHEN status.updated_at>=assign.assigned_at THEN status.current_charging END AS current_charging,
+    CASE WHEN status.updated_at>=assign.assigned_at THEN status.current_voltage_level END AS current_voltage_level,
+    CASE WHEN status.updated_at>=assign.assigned_at THEN status.current_gsm_signal END AS current_gsm_signal,
+    CASE WHEN status.updated_at>=assign.assigned_at THEN status.current_gps_on END AS current_gps_on,
+    CASE WHEN status.updated_at>=assign.assigned_at THEN status.status_reported_at END AS status_reported_at,
     device.active AND v.active AS activity_active
   FROM vehicle_device_assignments assign JOIN devices device ON device.id=assign.device_id
   LEFT JOIN device_status status ON status.device_id=device.id

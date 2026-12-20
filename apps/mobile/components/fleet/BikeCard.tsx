@@ -4,7 +4,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { Location, Vehicle } from '../../types/models';
 import type { CardExtras } from '../../features/dashboard/model';
 import { MetricIcon, type MetricIconKind } from './MetricIcon';
-import { stateForVehicle, currentSpeedForVehicle } from '../../features/vehicles/status';
+import { stateForVehicle, currentSpeedForVehicle, terminalIndicators } from '../../features/vehicles/status';
 import { statusLabel } from '../../utils/format';
 import { VehicleIcon } from './VehicleIcon';
 function Metric({ label, value, icon }: { label: string; value: string; icon: MetricIconKind }) {
@@ -13,6 +13,7 @@ function Metric({ label, value, icon }: { label: string; value: string; icon: Me
 export const BikeCard = memo(function BikeCard({ vehicle, live, extra, onPress }: { vehicle: Vehicle; live?: Location; extra?: CardExtras; onPress(): void }) {
   const state=stateForVehicle(vehicle,live)??'UNKNOWN';
   const currentSpeed=currentSpeedForVehicle(vehicle,live);
+  const indicators=terminalIndicators(vehicle,live);
   return <Pressable accessibilityRole="button" accessibilityLabel={'Open actions for ' + vehicle.vehicle_number} onPress={onPress} style={styles.card}>
     <View style={styles.top}>
       <View style={styles.identity}><VehicleIcon type={vehicle.vehicle_type??extra?.visual} state={state} size={45}/><Text style={styles.number}>{vehicle.vehicle_number}</Text><Text numberOfLines={2} style={styles.alias}>({vehicle.alias ?? 'Vehicle'})</Text><Text style={styles.alias}>{statusLabel(state)}</Text>{vehicle.parking_enabled?<Text style={{fontSize:11,color:'#16834a',fontWeight:'600'}}>Parking ON</Text>:null}</View>
@@ -29,8 +30,8 @@ export const BikeCard = memo(function BikeCard({ vehicle, live, extra, onPress }
       <MaterialCommunityIcons name="snowflake" size={21} color="#c5c8ca" />
       <MaterialCommunityIcons name="key" size={24} color={live?.ignition ? '#23ad12' : '#ff123b'} />
       <View style={styles.gps}><MaterialCommunityIcons name="crosshairs-gps" size={23} color="#151515" /><Text style={styles.gpsCount}>{live?.satellites ?? '—'}</Text></View>
-      <MaterialCommunityIcons name="battery" size={28} style={{ transform: [{ rotate: '90deg' }] }} color={live?.battery_percent == null ? '#c5c8ca' : '#5a9b5e'} />
-      <MaterialCommunityIcons name="signal" size={24} color={live?.gsm_signal == null ? '#c5c8ca' : '#1ab400'} />
+      <MaterialCommunityIcons name="battery" size={28} style={{ transform: [{ rotate: '90deg' }] }} color={indicators.battery} />
+      <MaterialCommunityIcons name={indicators.signal.name} size={24} color={indicators.signal.color} />
     </View>
     <View style={styles.address}><MaterialCommunityIcons name="sign-direction" size={25} color="#432568" /><Text style={styles.addressText}>{live?.address ?? extra?.address ?? 'Address unavailable'}</Text></View>
     {live?.address_attribution ? <Text style={[styles.addressText,{paddingHorizontal:12,paddingBottom:8,fontSize:10}]}>{live.address_attribution.includes('OpenCellID')&&<><Text onPress={()=>void Linking.openURL('https://opencellid.org/').catch(()=>{})}>OpenCellID</Text> · <Text onPress={()=>void Linking.openURL('https://creativecommons.org/licenses/by-sa/4.0/').catch(()=>{})}>CC BY-SA 4.0</Text> · </>}<Text onPress={()=>void Linking.openURL('https://www.geoapify.com/').catch(()=>{})}>Geoapify</Text> · <Text onPress={()=>void Linking.openURL('https://www.openstreetmap.org/copyright').catch(()=>{})}>© OpenStreetMap contributors</Text></Text> : null}

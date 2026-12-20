@@ -4,7 +4,7 @@ import type { Location, Vehicle } from '../../types/models';
 const timestamp = z.string().refine(value => Number.isFinite(Date.parse(value)));
 const numeric = z.union([z.number().finite(), z.string().regex(/^-?\d+(\.\d+)?$/).transform(Number)]);
 const nullableNumber = numeric.nullable().optional();
-const activity = { current_speed:nullableNumber, state: z.enum(['ONLINE','OFFLINE','MOVING','IDLE','STOPPED']).optional(), last_seen_at: timestamp.nullable().optional(), status_checked_at: timestamp.optional(), status_since_at: timestamp.nullable().optional(), offline_at: timestamp.nullable().optional() };
+const activity = { current_charging:z.boolean().nullable().optional(), current_voltage_level:nullableNumber, current_gsm_signal:nullableNumber, current_gps_on:z.boolean().nullable().optional(), status_reported_at:timestamp.nullable().optional(), current_speed:nullableNumber, state: z.enum(['ONLINE','OFFLINE','MOVING','IDLE','STOPPED']).optional(), last_seen_at: timestamp.nullable().optional(), status_checked_at: timestamp.optional(), status_since_at: timestamp.nullable().optional(), offline_at: timestamp.nullable().optional(), unreachable: z.boolean().optional() };
 const locationSchema = z.object({
   ...activity,
   vehicle_id: z.string().optional(), tracker_timestamp: timestamp.nullable().optional(),
