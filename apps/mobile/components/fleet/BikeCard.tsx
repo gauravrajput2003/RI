@@ -7,7 +7,7 @@ import { MetricIcon, type MetricIconKind } from './MetricIcon';
 import { stateForVehicle, currentSpeedForVehicle, terminalIndicators } from '../../features/vehicles/status';
 import { statusLabel } from '../../utils/format';
 import { VehicleIcon } from './VehicleIcon';
-import { addressLine } from '../../features/vehicles/addressLine';
+import { addressCaption, addressLine } from '../../features/vehicles/addressLine';
 function Metric({ label, value, icon }: { label: string; value: string; icon: MetricIconKind }) {
   return <View style={styles.metric}><View style={styles.metricIcon}><MetricIcon kind={icon} /></View><View style={styles.metricText}><Text style={styles.metricLabel}>{label}</Text><Text style={styles.metricValue}>{value}</Text></View></View>;
 }
@@ -34,7 +34,7 @@ export const BikeCard = memo(function BikeCard({ vehicle, live, extra, onPress }
       <MaterialCommunityIcons name="battery" size={28} style={{ transform: [{ rotate: '90deg' }] }} color={indicators.battery} />
       <MaterialCommunityIcons name={indicators.signal.name} size={24} color={indicators.signal.color} />
     </View>
-    <View style={styles.address}><MaterialCommunityIcons name="sign-direction" size={25} color="#432568" /><Text style={styles.addressText}>{addressLine(live) ?? (live?.address_source ? null : extra?.address) ?? 'Address unavailable'}</Text></View>
+    <View style={styles.address}><MaterialCommunityIcons name="sign-direction" size={25} color="#432568" /><View style={styles.addressBody}><Text style={styles.addressText}>{addressLine(live) ?? (live?.address_source ? null : extra?.address) ?? 'Address unavailable'}</Text>{addressCaption(live) ? <Text style={styles.addressCaption}>{addressCaption(live)}</Text> : null}</View></View>
     {live?.address_attribution ? <Text style={[styles.addressText,{paddingHorizontal:12,paddingBottom:8,fontSize:10}]}>{live.address_attribution.includes('OpenCellID')&&<><Text onPress={()=>void Linking.openURL('https://opencellid.org/').catch(()=>{})}>OpenCellID</Text> · <Text onPress={()=>void Linking.openURL('https://creativecommons.org/licenses/by-sa/4.0/').catch(()=>{})}>CC BY-SA 4.0</Text> · </>}<Text onPress={()=>void Linking.openURL('https://www.geoapify.com/').catch(()=>{})}>Geoapify</Text> · <Text onPress={()=>void Linking.openURL('https://www.openstreetmap.org/copyright').catch(()=>{})}>© OpenStreetMap contributors</Text></Text> : null}
   </Pressable>;
 });
@@ -47,5 +47,5 @@ const styles = StyleSheet.create({
   metricIcon: { borderWidth: 1, borderColor: '#efeff1', borderRadius: 4, padding: 1 }, metricText: { flex: 1 }, metricLabel: { fontSize: 10, fontWeight: '600', color: '#210c43', marginBottom: 2 }, metricValue: { fontSize: 10, color: '#444', lineHeight: 12 },
   indicators: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, borderTopWidth: 1, borderTopColor: '#eee', height: 31 },
   gps: { alignItems: 'center', justifyContent: 'center' }, gpsCount: { position: 'absolute', fontSize: 8, backgroundColor: '#fff', color: '#222' },
-  address: { flexDirection: 'row', paddingHorizontal: 11, paddingTop: 4, paddingBottom: 12, alignItems: 'flex-start', gap: 3 }, addressText: { flex: 1, fontSize: 12, lineHeight: 16, color: '#4d4d4d' },
+  address: { flexDirection: 'row', paddingHorizontal: 11, paddingTop: 4, paddingBottom: 12, alignItems: 'flex-start', gap: 3 }, addressBody: { flex: 1 }, addressText: { fontSize: 12, lineHeight: 16, color: '#4d4d4d' }, addressCaption: { fontSize: 10, lineHeight: 13, color: '#8a8a8a', marginTop: 1 },
 });

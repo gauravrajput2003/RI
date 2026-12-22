@@ -1,5 +1,5 @@
-import {AddressAttribution} from './AddressAttribution';
-import {addressText} from '../../lib/address';
+import {AddressAttribution,AddressCaption} from './AddressAttribution';
+import {addressCaption,addressText} from '../../lib/address';
 import {X} from 'lucide-react';
 import type {FleetVehicle} from '../../types';
 import {coordinates,dateTime,speed} from '../../lib/format';
@@ -17,7 +17,7 @@ export function VehiclePopup({vehicle,onClose}:{vehicle:FleetVehicle;onClose?:()
   <header><strong>{vehicle.vehicle_number}</strong>{onClose&&<button type="button" onClick={onClose} aria-label="Close vehicle details"><X/></button>}</header>
   <div className="map-popup-fields">
    {fields.map(field=><div className="map-popup-field" key={field.label}><img src={`/assets/Map/${field.icon}`} alt=""/><span>{field.label}</span><b>{field.value}</b></div>)}
-   <div className="map-popup-field wide"><img src="/assets/Map/address.png" alt=""/><span>Address</span><b>{addressText(vehicle)}<AddressAttribution value={vehicle.address_attribution}/></b></div>
+   <div className="map-popup-field wide"><img src="/assets/Map/address.png" alt=""/><span>Address</span><b>{addressText(vehicle)}<AddressCaption value={addressCaption(vehicle)}/><AddressAttribution value={vehicle.address_attribution}/></b></div>
   </div>
  </article>;
 }

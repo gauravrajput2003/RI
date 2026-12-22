@@ -1,6 +1,6 @@
 import {useState,type ReactNode} from 'react';
-import {AddressAttribution} from './AddressAttribution';
-import {addressText} from '../../lib/address';
+import {AddressAttribution,AddressCaption} from './AddressAttribution';
+import {addressCaption,addressText} from '../../lib/address';
 import {Link} from 'react-router-dom';
 import {ChevronDown,ChevronUp,Clock3,Gauge,MoreVertical,MapPinned,Route,X} from 'lucide-react';
 import type {FleetVehicle} from '../../types';
@@ -43,7 +43,7 @@ export function SelectedVehicleSummary({vehicle,onClose}:{vehicle:FleetVehicle;o
     <Metric icon={<Clock3/>} label="Duration At Last Stop" value={duration(vehicle.duration_at_last_stop_seconds)} tone="pink"/>
     <Metric icon={<Gauge/>} label="Max Speed" value={speed(vehicle.today_max_speed)} tone="red"/>
    </div>
-   <div className="summary-address">{detailImage('address.png')}<span>Address</span><strong>{addressText(vehicle)}<AddressAttribution value={vehicle.address_attribution}/></strong></div>
+   <div className="summary-address">{detailImage('address.png')}<span>Address</span><strong>{addressText(vehicle)}<AddressCaption value={addressCaption(vehicle)}/><AddressAttribution value={vehicle.address_attribution}/></strong></div>
   </>}
   {more&&<div className="summary-more"><span>Last update</span><strong>{dateTime(vehicle.server_received_at)}</strong><span>Owner</span><strong>{vehicle.owner_email}</strong></div>}
  </section>;
