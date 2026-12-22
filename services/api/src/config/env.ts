@@ -31,7 +31,10 @@ const schema = z.object({
   CLOUDINARY_API_KEY: z.string().optional(),
   CLOUDINARY_API_SECRET: z.string().optional(),
   GEOAPIFY_API_KEY: z.string().trim().default(''),
-  ADDRESS_SOURCE: z.enum(['gps','cell']).default('gps'),
+  // auto: GPS fix -> last known valid fix -> cell tower. gps / cell keep their previous behaviour.
+  ADDRESS_SOURCE: z.enum(['auto','gps','cell']).default('auto'),
+  // At most one GPS reverse-geocode provider request per vehicle per this many seconds.
+  ADDRESS_LOOKUP_MIN_INTERVAL_SECONDS: z.coerce.number().int().min(0).default(60),
   OPENCELLID_API_KEY: z.string().trim().default(''),
   // Only configure after confirming the installed GT06 hardware's radio.
   GT06_CELL_RADIO: z.enum(['','GSM','UMTS','LTE']).default(''),

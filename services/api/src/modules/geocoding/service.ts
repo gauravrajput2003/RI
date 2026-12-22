@@ -8,9 +8,14 @@ const pending = new Set<string>();
 let queue = Promise.resolve();
 let nextRequestAt = 0;
 let cooldownUntil = 0;
+// Per-vehicle request throttle (a moving vehicle changes coordinate key every few seconds).
+const vehicleLastRequest = new Map<string, number>();
 
 function schedule(row:Point,key:string) {
   if(pending.has(key) || pending.size>=100 || Date.now()<cooldownUntil) return;
+  const vehicle=String(row.vehicle_id??row.id??''),minGap=(env.ADDRESS_LOOKUP_MIN_INTERVAL_SECONDS??60)*1000;
+  if(vehicle && minGap>0 && Date.now()-(vehicleLastRequest.get(vehicle)??0)<minGap) return;
+  if(vehicle) vehicleLastRequest.set(vehicle,Date.now());
   pending.add(key);
   queue=queue.then(async()=>{
     if(Date.now()<cooldownUntil) return;

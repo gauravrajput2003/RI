@@ -1,5 +1,5 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest';
-const mocks=vi.hoisted(()=>({query:vi.fn(),lookup:vi.fn(),env:{GEOAPIFY_API_KEY:'test'},warn:vi.fn()}));
+const mocks=vi.hoisted(()=>({query:vi.fn(),lookup:vi.fn(),env:{GEOAPIFY_API_KEY:'test',ADDRESS_LOOKUP_MIN_INTERVAL_SECONDS:60},warn:vi.fn()}));
 vi.mock('../../db/pool.js',()=>({query:mocks.query}));
 vi.mock('../../config/env.js',()=>({env:mocks.env}));
 vi.mock('../../lib/logger.js',()=>({logger:{warn:mocks.warn}}));
@@ -24,4 +24,13 @@ describe('address enrichment',()=>{
     await vi.waitFor(()=>expect(mocks.warn).toHaveBeenCalled());expect(JSON.stringify(mocks.warn.mock.calls)).not.toContain('secret-key');
     mocks.query.mockRejectedValue(new Error('cache down'));expect(await enrichAddresses([point])).toEqual([point]);
   });
-});
+  it('calls the provider at most once per vehicle per interval, even when its coordinates change',async()=>{
+    const {enrichAddresses}=await import('./service.js');
+    await enrichAddresses([point,{...point,latitude:28.9,longitude:76.7},{...point,id:'other',latitude:29,longitude:77}]);
+    await vi.waitFor(()=>expect(mocks.lookup).toHaveBeenCalledTimes(2),{timeout:4000});
+    expect(mocks.lookup.mock.calls.map(call=>call[0]).sort()).toEqual([28.867806,29]);
+  });
+  it('caches a no-result lookup for only five minutes',async()=>{
+    mocks.lookup.mockResolvedValue(null);const {enrichAddresses}=await import('./service.js');await enrichAddresses([point]);
+    await vi.waitFor(()=>expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO reverse_geocode_cache'),['28.8678,76.5943',null,null,300]));
+  });});

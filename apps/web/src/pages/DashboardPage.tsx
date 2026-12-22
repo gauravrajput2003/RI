@@ -1,4 +1,5 @@
 import {AddressAttribution} from '../features/dashboard/AddressAttribution';
+import {addressText} from '../lib/address';
 import {useDeferredValue,useEffect,useMemo,useRef,useState} from 'react';
 import {SearchableSelect} from '../components/ui/SearchableSelect';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
@@ -81,7 +82,7 @@ export function DashboardPage(){
   since:{key:'since',label:'Since',sortValue:row=>row.status_since_at,render:row=>dateTime(row.status_since_at)},
   todayKm:{key:'todayKm',label:'TodayKm',sortValue:row=>row.today_distance_km,render:row=>km(row.today_distance_km)},
   todayDuration:{key:'todayDuration',label:'TodayDu',sortValue:row=>row.today_running_seconds,render:row=>duration(row.today_running_seconds)},
-  address:{key:'address',label:'Address',sortValue:row=>row.address,render:row=><span>{row.address||'Unavailable'}<AddressAttribution value={row.address_attribution}/></span>},
+  address:{key:'address',label:'Address',sortValue:row=>row.address,render:row=><span>{addressText(row)}<AddressAttribution value={row.address_attribution}/></span>},
  }),[page]);
  const columns=(manager?[...operationalColumns.slice(0,3),'client' as ColumnKey,...operationalColumns.slice(3)]:operationalColumns).map(key=>allColumns[key]);
 

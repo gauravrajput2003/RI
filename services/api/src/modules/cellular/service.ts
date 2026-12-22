@@ -2,7 +2,7 @@ import {query} from '../../db/pool.js';
 import {env} from '../../config/env.js';
 import {logger} from '../../lib/logger.js';
 import {enrichAddresses} from '../geocoding/service.js';
-import {lookupAddress} from '../geocoding/provider.js';
+import {lookupAddress,coordinateKey} from '../geocoding/provider.js';
 import {reportedCell,cellKey,lookupCell,type Cell} from './provider.js';
 
 type Point=Record<string,unknown>;
@@ -33,13 +33,9 @@ function schedule(cell:Cell){
   }).catch(()=>{cooldownUntil=Date.now()+60_000;logger.warn('Cell lookup temporarily unavailable; GPS ingestion continues');}).finally(()=>pending.delete(key));
 }
 
-/** Called only after ownership-scoped queries. Historical rows use their own
- * cell observations; live rows expire 30 minutes after the last cell packet. */
-export async function displayedAddresses<T extends Point>(rows:T[],historical=false):Promise<T[]> {
-  if(env.ADDRESS_SOURCE!=='cell'){
-    const gpsRows=historical?rows.map(row=>({...row,address:row.address??(row.metadata as Point|undefined)?.address??null})):await enrichAddresses(rows);
-    return gpsRows.map(row=>({...row,address_source:'gps',gps_address:row.address??null}));
-  }
+type CellView={row:Point;cell:Cell|null;status:string;hit:Cached|undefined;observed:unknown};
+/** Shared by `cell` and `auto` modes: cache read plus a background (never awaited) provider lookup. */
+async function resolveCells(rows:Point[],historical:boolean):Promise<CellView[]> {
   const items=rows.map(row=>({row,cell:reportedCell(row.cellular_metadata??row.metadata,row.cell_protocol??row.protocol,env.GT06_CELL_RADIO)}));
   const keys=[...new Set(items.flatMap(({cell})=>cell?.radio?[cellKey(cell)]:[]))];
   let cache=new Map<string,Cached>();
@@ -52,11 +48,50 @@ export async function displayedAddresses<T extends Point>(rows:T[],historical=fa
     const cacheFresh=hit&&new Date(hit.expires_at).getTime()>Date.now();
     const status=!cell?'missing_cell':!observationFresh?'stale':!cell.radio?'radio_required':!env.OPENCELLID_API_KEY?'unconfigured':!cacheFresh?'pending':hit.lookup_status==='not_found'||hit.latitude==null?'not_found':!hit.address?'address_unavailable':'resolved';
     if(cell?.radio&&observationFresh&&env.OPENCELLID_API_KEY&&!cacheFresh)schedule(cell);
+    return {row,cell,status,hit,observed};
+  });
+}
+
+const hasValidFix=(row:Point)=>row.gps_valid===true&&coordinateKey(row.latitude,row.longitude,true)!==null;
+const iso=(value:unknown)=>{const time=value==null?NaN:new Date(value as string).getTime();return Number.isFinite(time)?new Date(time).toISOString():null;};
+
+/** ADDRESS_SOURCE=auto. Order: (1) latest valid GPS fix, (2) last known valid fix when the newest packet has no
+ * fix, (3) cell tower only if the vehicle never had a valid fix, (4) unavailable. Display-only: coordinates,
+ * distance, trips and geofences are never derived from a tower. */
+async function autoAddresses<T extends Point>(rows:T[]):Promise<T[]> {
+  // GPS reverse-geocode (cache read; provider lookups are queued in the background, per-vehicle throttled).
+  const gps=await enrichAddresses(rows);
+  const noFix=gps.filter(row=>!hasValidFix(row));
+  const cells=noFix.length?await resolveCells(noFix,true):[];
+  let next=0;
+  return gps.map(row=>{
+    if(hasValidFix(row)){
+      const at=iso(row.tracker_timestamp??row.server_received_at);
+      // The usable-location query prefers a valid fix over newer invalid packets; device_status says whether the newest packet had one.
+      if(row.current_gps_valid===false)return {...row,address_source:'last_known',address_label:'Last known location',address_at:at,gps_address:row.address??null} as T;
+      return {...row,address_source:'gps',address_label:null,address_at:null,gps_address:row.address??null} as T;
+    }
+    const view=cells[next++];
+    if(view.status==='resolved'&&view.hit)
+      return {...row,address:view.hit.address,address_attribution:view.hit.attribution,address_source:'cell',address_label:'Approx. (cell tower)',address_at:iso(view.observed),accuracy_m:view.hit.accuracy_m,gps_address:null} as T;
+    return {...row,address:null,address_attribution:null,address_source:'unavailable',address_label:null,address_at:null,gps_address:null} as T;
+  });
+}
+
+/** Called only after ownership-scoped queries. Historical rows use their own
+ * cell observations; live rows expire 30 minutes after the last cell packet. */
+export async function displayedAddresses<T extends Point>(rows:T[],historical=false):Promise<T[]> {
+  if(env.ADDRESS_SOURCE==='auto'&&!historical)return autoAddresses(rows);
+  if(env.ADDRESS_SOURCE!=='cell'){
+    const gpsRows=historical?rows.map(row=>({...row,address:row.address??(row.metadata as Point|undefined)?.address??null})):await enrichAddresses(rows);
+    return gpsRows.map(row=>({...row,address_source:'gps',gps_address:row.address??null}));
+  }
+  return (await resolveCells(rows,historical)).map(({row,cell,status,hit,observed})=>{
     const metadata=row.metadata as Record<string,unknown>|undefined;
     return {...row,gps_address:row.address??metadata?.address??null,address_source:status==='resolved'?'cell':'unavailable',
       address:status==='resolved'?`Cell area (approx.): ${hit!.address}`:`Cell area unavailable (${status.replaceAll('_',' ')})`,
       address_attribution:status==='resolved'?hit!.attribution:null,
       tower_status:status,tower_cell:cell,tower_observed_at:observed??null,
-      tower_location:hit?.latitude!=null?{latitude:hit.latitude,longitude:hit.longitude,accuracy_m:hit.accuracy_m,resolved_at:hit.resolved_at,provider:'OpenCellID',attribution:{text:'Cell data from OpenCellID',source:'https://opencellid.org/',license:'https://creativecommons.org/licenses/by-sa/4.0/'}}:null} as T;
+      tower_location:hit?.latitude!=null?{latitude:hit.latitude,longitude:hit.longitude,accuracy_m:hit.accuracy_m,resolved_at:hit.resolved_at,provider:'OpenCellID',attribution:{text:'Cell data from OpenCellID',source:'https://opencellid.org/',license:'https://creativecommons.org/licenses/by-sa/4.0/'}}:null} as unknown as T;
   });
 }

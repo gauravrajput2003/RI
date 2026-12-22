@@ -22,3 +22,12 @@ Null, out-of-range, explicitly invalid and 0,0 fixes are ignored. No fake addres
 is substituted. With no key the existing GPS application continues normally.
 
 Reference: https://apidocs.geoapify.com/docs/geocoding/reverse-geocoding/
+
+## Address fallback (`ADDRESS_SOURCE=auto`, default)
+Order: (1) reverse-geocode the latest valid GPS fix; (2) if the newest packet has no valid fix, the last known
+valid fix, returned with `address_label="Last known location"` and `address_at`; (3) if the vehicle never had a
+valid fix, the OpenCellID cell-tower estimate (`address_label="Approx. (cell tower)"`, display only); (4) otherwise
+`address_source="unavailable"` and the apps show "Address unavailable". `gps` and `cell` keep their old behaviour.
+Lookups never block list responses. Each vehicle triggers at most one provider request per
+`ADDRESS_LOOKUP_MIN_INTERVAL_SECONDS` (default 60). Results are cached by 4-decimal coordinate (30 days);
+a no-result lookup is cached for 5 minutes, a provider error for none (one-minute global pause).

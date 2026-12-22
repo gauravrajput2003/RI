@@ -3,7 +3,7 @@ import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {expect,it,vi} from 'vitest';
 import Dashboard from '../app/(app)/index';
-const mock=vi.hoisted(()=>({vehicles:[{id:'vehicle-a',vehicle_number:'FIRST',alias:null,vehicle_type:'bike',odometer:null,active:true},{id:'vehicle-b',vehicle_number:'SECOND',alias:null,vehicle_type:'car',odometer:null,active:true}],live:{byVehicleId:{}}}));
+const mock=vi.hoisted(()=>({vehicles:[{id:'vehicle-a',vehicle_number:'FIRST',alias:null,vehicle_type:'bike',odometer:null,active:true,relay_configured:true},{id:'vehicle-b',vehicle_number:'SECOND',alias:null,vehicle_type:'car',odometer:null,active:true,relay_configured:true}],live:{byVehicleId:{}}}));
 vi.mock('../components/fleet/Header',()=>({FleetHeader:()=>null}));
 vi.mock('../components/fleet/BikeCard',()=>({BikeCard:(props:Record<string,unknown>)=>React.createElement('BikeCard',props)}));
 vi.mock('../components/fleet/ParkingSheet',()=>({ParkingSheet:(props:Record<string,unknown>)=>React.createElement('ParkingSheet',props)}));

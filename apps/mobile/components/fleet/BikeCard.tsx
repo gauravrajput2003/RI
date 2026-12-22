@@ -7,6 +7,7 @@ import { MetricIcon, type MetricIconKind } from './MetricIcon';
 import { stateForVehicle, currentSpeedForVehicle, terminalIndicators } from '../../features/vehicles/status';
 import { statusLabel } from '../../utils/format';
 import { VehicleIcon } from './VehicleIcon';
+import { addressLine } from '../../features/vehicles/addressLine';
 function Metric({ label, value, icon }: { label: string; value: string; icon: MetricIconKind }) {
   return <View style={styles.metric}><View style={styles.metricIcon}><MetricIcon kind={icon} /></View><View style={styles.metricText}><Text style={styles.metricLabel}>{label}</Text><Text style={styles.metricValue}>{value}</Text></View></View>;
 }
@@ -33,7 +34,7 @@ export const BikeCard = memo(function BikeCard({ vehicle, live, extra, onPress }
       <MaterialCommunityIcons name="battery" size={28} style={{ transform: [{ rotate: '90deg' }] }} color={indicators.battery} />
       <MaterialCommunityIcons name={indicators.signal.name} size={24} color={indicators.signal.color} />
     </View>
-    <View style={styles.address}><MaterialCommunityIcons name="sign-direction" size={25} color="#432568" /><Text style={styles.addressText}>{live?.address ?? extra?.address ?? 'Address unavailable'}</Text></View>
+    <View style={styles.address}><MaterialCommunityIcons name="sign-direction" size={25} color="#432568" /><Text style={styles.addressText}>{addressLine(live) ?? (live?.address_source ? null : extra?.address) ?? 'Address unavailable'}</Text></View>
     {live?.address_attribution ? <Text style={[styles.addressText,{paddingHorizontal:12,paddingBottom:8,fontSize:10}]}>{live.address_attribution.includes('OpenCellID')&&<><Text onPress={()=>void Linking.openURL('https://opencellid.org/').catch(()=>{})}>OpenCellID</Text> · <Text onPress={()=>void Linking.openURL('https://creativecommons.org/licenses/by-sa/4.0/').catch(()=>{})}>CC BY-SA 4.0</Text> · </>}<Text onPress={()=>void Linking.openURL('https://www.geoapify.com/').catch(()=>{})}>Geoapify</Text> · <Text onPress={()=>void Linking.openURL('https://www.openstreetmap.org/copyright').catch(()=>{})}>© OpenStreetMap contributors</Text></Text> : null}
   </Pressable>;
 });

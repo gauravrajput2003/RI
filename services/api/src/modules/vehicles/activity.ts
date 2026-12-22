@@ -50,6 +50,7 @@ export const vehicleActivityJoin = `LEFT JOIN LATERAL (
     CASE WHEN status.updated_at>=assign.assigned_at THEN status.current_ignition END AS current_ignition,
     CASE WHEN status.updated_at>=assign.assigned_at THEN status.current_speed END AS current_speed,
     CASE WHEN status.state_since_at>=assign.assigned_at THEN status.state_since_at END AS status_since_at,
+    CASE WHEN status.updated_at>=assign.assigned_at THEN status.current_gps_valid END AS current_gps_valid,
     CASE WHEN status.updated_at>=assign.assigned_at THEN status.current_charging END AS current_charging,
     CASE WHEN status.updated_at>=assign.assigned_at THEN status.current_voltage_level END AS current_voltage_level,
     CASE WHEN status.updated_at>=assign.assigned_at THEN status.current_gsm_signal END AS current_gsm_signal,
