@@ -27,6 +27,8 @@ const schema = z.object({
   EXPECTED_PACKET_INTERVAL_SECONDS: z.coerce.number().int().positive().default(10),
   MOVEMENT_THRESHOLD_KPH: z.coerce.number().nonnegative().default(5),
   CORS_ORIGINS: z.string().default('http://localhost:5173'),
+  // Number of reverse proxies in front of the API (Nginx = 1). 0 = none. Needed so rate limits use the real client IP.
+  TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
   CLOUDINARY_CLOUD_NAME: z.string().optional(),
   CLOUDINARY_API_KEY: z.string().optional(),
   CLOUDINARY_API_SECRET: z.string().optional(),
