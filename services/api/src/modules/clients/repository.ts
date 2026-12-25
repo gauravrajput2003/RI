@@ -48,7 +48,7 @@ export async function listClients(actorId: string, search: string, page: number,
     SELECT ${clientProjection},count(*) OVER()::int AS total_count
     FROM users u JOIN user_scope scope ON scope.id=u.id
     JOIN users owner ON owner.id=u.owner_id
-    LEFT JOIN vehicles v ON v.owner_id=u.id
+    LEFT JOIN vehicles v ON v.owner_id=u.id AND v.deleted_at IS NULL
     WHERE u.role='CLIENT' AND ($2='%%' OR COALESCE(u.username,'') ILIKE $2 OR COALESCE(u.name,'') ILIKE $2
       OR u.email ILIKE $2 OR COALESCE(u.mobile,'') ILIKE $2 OR COALESCE(u.company,'') ILIKE $2)
       AND ($5::boolean IS NULL OR u.active=$5)
@@ -60,7 +60,7 @@ export async function listClients(actorId: string, search: string, page: number,
 export const findClient = (actorId: string, id: string) => query(`${userScopeCte}
   SELECT ${clientProjection}
   FROM users u JOIN user_scope scope ON scope.id=u.id
-  JOIN users owner ON owner.id=u.owner_id LEFT JOIN vehicles v ON v.owner_id=u.id
+  JOIN users owner ON owner.id=u.owner_id LEFT JOIN vehicles v ON v.owner_id=u.id AND v.deleted_at IS NULL
   WHERE u.id=$2 AND u.role='CLIENT' GROUP BY u.id,owner.id`, [actorId, id]);
 
 export const clientOwnerOptions = (actorId: string) => query(`${userScopeCte}

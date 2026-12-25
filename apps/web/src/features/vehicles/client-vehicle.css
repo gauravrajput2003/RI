@@ -10,3 +10,21 @@
 .client-vehicle-content .client-tracker-confirm input{width:18px;height:18px;flex:0 0 18px;margin-top:2px}
 .client-vehicle-content .modal-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin:0;padding-top:14px;border-top:1px solid #e0e7ec}
 @media(max-width:480px){.client-vehicle-content dl{grid-template-columns:minmax(0,1fr)}.client-vehicle-content dd{margin-bottom:8px}.client-vehicle-content .modal-actions button{flex:1}}
+
+/* Vehicle page: Delete button beside Edit, confirmation dialog and success toast */
+.vehicle-row-actions{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.table-action.danger.delete-vehicle-button{background:#c0392b;border-color:#c0392b;color:#fff}
+.table-action.danger.delete-vehicle-button:hover:not(:disabled){background:#a5271b;border-color:#a5271b;color:#fff}
+.modal.delete-vehicle-dialog{width:min(440px,100%)}
+.delete-vehicle-body{display:grid;gap:12px;padding:18px 20px 20px}
+.delete-vehicle-body p{margin:0;color:#43515c;font-size:.88rem;line-height:1.5}
+.delete-vehicle-body dl{margin:0;display:grid;gap:8px;padding:12px 14px;border:1px solid #f0c5c1;background:#fff8f7;border-radius:8px}
+.delete-vehicle-body dl>div{display:flex;justify-content:space-between;gap:12px}
+.delete-vehicle-body dt{color:#6b7a86;font-size:.78rem}
+.delete-vehicle-body dd{margin:0;font-weight:700;color:#1b2b38;word-break:break-all;text-align:right}
+.delete-vehicle-body .inline-error{margin:0}
+.delete-vehicle-body .modal-actions{margin-top:4px}
+.button.delete-vehicle-confirm{background:#c0392b;box-shadow:0 5px 14px rgba(192,57,43,.25);display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:110px}
+.button.delete-vehicle-confirm svg{width:15px;height:15px}
+.button.delete-vehicle-confirm:disabled,.delete-vehicle-body .secondary-button:disabled{opacity:.65;cursor:not-allowed}
+.vehicle-toast{position:fixed;right:25px;bottom:24px;z-index:3000;display:flex;align-items:center;gap:10px;max-width:400px;padding:14px 18px;background:#fff;border:1px solid #d3e8dd;border-radius:10px;box-shadow:0 5px 25px #13394d1c;color:#27805d;font-size:.88rem;font-weight:700}

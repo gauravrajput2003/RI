@@ -18,7 +18,7 @@ vi.mock('../../db/pool.js',()=>{
 let owner=randomUUID(),other=randomUUID(),admin=randomUUID(),vehicle=randomUUID(),second=randomUUID(),foreign=randomUUID();
 let app:express.Express,migration:string;
 const base=`CREATE TABLE users(id uuid PRIMARY KEY,owner_id uuid REFERENCES users,role text,active boolean DEFAULT true);
- CREATE TABLE vehicles(id uuid PRIMARY KEY,owner_id uuid REFERENCES users,vehicle_number text);`;
+ CREATE TABLE vehicles(id uuid PRIMARY KEY,owner_id uuid REFERENCES users,vehicle_number text,deleted_at timestamptz);`;
 const auth=(id=owner)=>({Authorization:`Bearer ${jwt.sign({id,role:'SUPER_ADMIN'},'driver-test-secret-at-least-32-characters')}`});
 const post=(body:object,user=owner)=>request(app).post('/api/v1/drivers').set(auth(user)).send(body);
 const input={name:'  Driver Name  ',mobile:'+91 98765 43210',licenceNumber:' dl-14202600001 '};

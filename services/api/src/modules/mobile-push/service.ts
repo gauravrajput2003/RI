@@ -32,7 +32,7 @@ export async function collectTransitions(emit:(userId:string,payload:Record<stri
  if(!(await query('SELECT 1 FROM mobile_push_devices WHERE enabled LIMIT 1')).rows.length)return;
  const vehicles=await query<{id:string;vehicle_number:string;state:string;state_since_at:Date|null}>(`SELECT v.id,v.vehicle_number,s.state_since_at,
  CASE WHEN d.last_seen_at IS NULL OR d.last_seen_at<now()-($1::int*interval '1 minute') THEN 'UNREACHABLE' ELSE s.state::text END state
- FROM vehicles v JOIN vehicle_device_assignments a ON a.vehicle_id=v.id AND a.unassigned_at IS NULL
+ FROM vehicles v JOIN vehicle_device_assignments a ON a.vehicle_id=v.id AND a.unassigned_at IS NULL AND v.deleted_at IS NULL
  JOIN devices d ON d.id=a.device_id JOIN device_status s ON s.device_id=d.id
  WHERE v.active AND d.active AND s.updated_at>=a.assigned_at`,[env.NO_SIGNAL_TIMEOUT_MINUTES]);
  for(const vehicle of vehicles.rows){

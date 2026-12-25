@@ -20,7 +20,7 @@ const get=(id=vehicle,user=owner)=>request(app).get(`/api/v1/vehicles/${id}/rela
 const post=(action='lock',key=randomUUID(),id=vehicle,user=owner)=>request(app).post(`/api/v1/vehicles/${id}/relay/commands`).set(auth(user)).send({action,idempotencyKey:key,confirmed:true});
 beforeAll(async()=>{
  mock.db=new PGlite();await mock.db.exec(`CREATE TABLE users(id uuid PRIMARY KEY,owner_id uuid REFERENCES users,role text,active boolean DEFAULT true);
- CREATE TABLE vehicles(id uuid PRIMARY KEY,owner_id uuid REFERENCES users,vehicle_number text,vehicle_type text,active boolean DEFAULT true,relay_configured boolean DEFAULT false);
+ CREATE TABLE vehicles(id uuid PRIMARY KEY,owner_id uuid REFERENCES users,vehicle_number text,vehicle_type text,active boolean DEFAULT true,relay_configured boolean DEFAULT false,deleted_at timestamptz);
  CREATE TABLE devices(id uuid PRIMARY KEY,owner_id uuid REFERENCES users,model text,protocol text,active boolean DEFAULT true,capabilities jsonb DEFAULT '{}',last_seen_at timestamptz);
  CREATE TABLE vehicle_device_assignments(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),vehicle_id uuid REFERENCES vehicles,device_id uuid REFERENCES devices,unassigned_at timestamptz,assigned_at timestamptz DEFAULT now());
  CREATE TABLE device_status(device_id uuid PRIMARY KEY REFERENCES devices,state text,current_speed double precision,current_ignition boolean,last_heartbeat_at timestamptz);

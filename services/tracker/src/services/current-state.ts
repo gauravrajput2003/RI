@@ -63,9 +63,9 @@ export async function mergeCurrentLocation(client:StateDatabase,deviceId:string,
 
 export async function mergeHeartbeat(client:StateDatabase,identity:string,at:Date,metadata:Record<string,unknown>,threshold:number) {
   const update=heartbeatState(metadata),terminal=terminalStatusFields(metadata);
-  await client.query('UPDATE devices SET last_seen_at=$2,last_heartbeat_at=$2,updated_at=now() WHERE identity_type=$1 AND identity_value=$3 AND active=true',['IMEI',at,identity]);
+  await client.query('UPDATE devices SET last_seen_at=$2,last_heartbeat_at=$2,updated_at=now() WHERE identity_type=$1 AND identity_value=$3 AND active=true AND deleted_at IS NULL',['IMEI',at,identity]);
   return client.query(`INSERT INTO device_status(device_id,state,last_heartbeat_at,current_ignition,current_speed,current_gsm_signal,current_charging,current_voltage_level,current_gps_on,current_relay_cut,status_reported_at,updated_at)
-    SELECT id,$4,$2,$5,$6,$7,$9::boolean,$10::smallint,$11::boolean,$12::boolean,$2,now() FROM devices WHERE identity_type=$1 AND identity_value=$3 AND active=true
+    SELECT id,$4,$2,$5,$6,$7,$9::boolean,$10::smallint,$11::boolean,$12::boolean,$2,now() FROM devices WHERE identity_type=$1 AND identity_value=$3 AND active=true AND deleted_at IS NULL
     ON CONFLICT(device_id) DO UPDATE SET state=CASE
       WHEN EXCLUDED.current_ignition IS NULL THEN device_status.state
       WHEN EXCLUDED.current_ignition=false THEN 'STOPPED'

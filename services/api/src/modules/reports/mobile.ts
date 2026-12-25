@@ -7,14 +7,14 @@ import {userScopeCte} from '../authorization/scope.js';
 import {mobileDailyRows,type MobilePoint} from './mobile-calculations.js';
 export interface MobileFilters {vehicleId:string;start:Date;end:Date;timeZone:string}
 export async function mobileReportVehicle(actorId:string,vehicleId:string){
- const result=await query<{id:string;vehicleNumber:string;vehicleType:string|null}>(`${userScopeCte} SELECT v.id,v.vehicle_number AS "vehicleNumber",v.vehicle_type AS "vehicleType" FROM vehicles v JOIN user_scope s ON s.id=v.owner_id WHERE v.id=$2`,[actorId,vehicleId]);
+ const result=await query<{id:string;vehicleNumber:string;vehicleType:string|null}>(`${userScopeCte} SELECT v.id,v.vehicle_number AS "vehicleNumber",v.vehicle_type AS "vehicleType" FROM vehicles v JOIN user_scope s ON s.id=v.owner_id AND v.deleted_at IS NULL WHERE v.id=$2`,[actorId,vehicleId]);
  if(!result.rows.length)throw new AppError(404,'VEHICLE_NOT_FOUND','Vehicle not found');return result.rows[0];
 }
 /** Same validity, device partition, 200 km/h jump rejection and 10m jitter rule as playback. */
 export const mobileHistorySql=`${userScopeCte}, bounded AS (
  SELECT l.*,COALESCE(l.tracker_timestamp,l.server_received_at) observed_at,
  (COALESCE(l.tracker_timestamp,l.server_received_at) AT TIME ZONE $5)::date report_day
- FROM locations l JOIN vehicles v ON v.id=l.vehicle_id JOIN user_scope s ON s.id=v.owner_id
+ FROM locations l JOIN vehicles v ON v.id=l.vehicle_id JOIN user_scope s ON s.id=v.owner_id AND v.deleted_at IS NULL
  WHERE l.vehicle_id=$2 AND COALESCE(l.tracker_timestamp,l.server_received_at)>=$3 AND COALESCE(l.tracker_timestamp,l.server_received_at)<$4
  ORDER BY COALESCE(l.tracker_timestamp,l.server_received_at),l.server_received_at,l.id LIMIT 250001
 ), valid AS (

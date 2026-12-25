@@ -14,7 +14,7 @@ export async function deviceLookup(actorId:string,search:string,page:number,page
     LEFT JOIN vehicles v ON v.id=a.vehicle_id
     LEFT JOIN users owner ON owner.id=COALESCE(v.owner_id,d.owner_id)
     LEFT JOIN users admin ON admin.id=owner.owner_id
-    WHERE (owner.id IN (SELECT id FROM user_scope) OR
+    WHERE d.deleted_at IS NULL AND (owner.id IN (SELECT id FROM user_scope) OR
       (owner.id IS NULL AND EXISTS(SELECT 1 FROM users WHERE id=$1 AND role='SUPER_ADMIN')))
       AND ($2='%%' OR d.imei ILIKE $2 OR COALESCE(d.sim_number,'') ILIKE $2 OR COALESCE(v.vehicle_number,'') ILIKE $2)
     ORDER BY d.imei,d.id LIMIT $3 OFFSET $4`,[actorId,`%${search}%`,pageSize,(page-1)*pageSize]);

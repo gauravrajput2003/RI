@@ -34,7 +34,7 @@ export async function listAdmins(actorId:string,search:string,page:number,pageSi
       count(DISTINCT v.id)::int AS vehicle_count,count(DISTINCT assignment.device_id)::int AS device_count,
       count(*) OVER()::int AS total_count
     FROM users u JOIN admin_scope scope ON scope.id=u.id
-    LEFT JOIN users owner ON owner.id=u.owner_id LEFT JOIN vehicles v ON v.owner_id=u.id
+    LEFT JOIN users owner ON owner.id=u.owner_id LEFT JOIN vehicles v ON v.owner_id=u.id AND v.deleted_at IS NULL
     LEFT JOIN vehicle_device_assignments assignment ON assignment.vehicle_id=v.id AND assignment.unassigned_at IS NULL
     WHERE u.id<>$1 AND u.role='ADMIN' AND ($2='%%' OR COALESCE(u.username,'') ILIKE $2 OR u.email ILIKE $2 OR COALESCE(u.name,'') ILIKE $2 OR COALESCE(u.mobile,'') ILIKE $2 OR COALESCE(u.company,'') ILIKE $2)
     GROUP BY u.id,owner.name,owner.email ORDER BY u.created_at DESC,u.id LIMIT $3 OFFSET $4`,

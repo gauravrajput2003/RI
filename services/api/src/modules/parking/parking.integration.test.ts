@@ -23,7 +23,7 @@ async function point(meters:number,time:Date,changes:Record<string,unknown>={}){
 async function readings(meters:number,start=1,count=3){for(let i=0;i<count;i++)await point(meters,new Date(+at+(start+i)*1000));return processParkingVehicle(vehicle,new Date(+at+(start+count)*1000));}
 beforeAll(async()=>{
  state.db=new PGlite();await state.db.exec(`CREATE TABLE users(id uuid PRIMARY KEY,owner_id uuid,active boolean DEFAULT true,role text);
- CREATE TABLE vehicles(id uuid PRIMARY KEY,owner_id uuid,vehicle_number text,active boolean DEFAULT true);
+ CREATE TABLE vehicles(id uuid PRIMARY KEY,owner_id uuid,vehicle_number text,active boolean DEFAULT true,deleted_at timestamptz);
  CREATE TABLE devices(id uuid PRIMARY KEY,owner_id uuid,last_seen_at timestamptz,active boolean DEFAULT true);
  CREATE TABLE vehicle_device_assignments(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),vehicle_id uuid,device_id uuid,assigned_at timestamptz,unassigned_at timestamptz);
  CREATE TABLE locations(id uuid PRIMARY KEY,vehicle_id uuid,device_id uuid,latitude double precision,longitude double precision,gps_valid boolean,tracker_timestamp timestamptz,server_received_at timestamptz,speed real,metadata jsonb);

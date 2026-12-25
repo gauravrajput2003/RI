@@ -15,7 +15,7 @@ const status=async()=>(await db.query('SELECT state,current_ignition,current_spe
 beforeAll(async()=>{
   db=new PGlite();
   await db.exec(`CREATE TYPE device_connection_state AS ENUM ('ONLINE','OFFLINE','MOVING','IDLE','STOPPED');
-    CREATE TABLE devices(id text PRIMARY KEY,identity_type text,identity_value text,active boolean,last_seen_at timestamptz,last_heartbeat_at timestamptz,updated_at timestamptz);
+    CREATE TABLE devices(id text PRIMARY KEY,identity_type text,identity_value text,active boolean,deleted_at timestamptz,last_seen_at timestamptz,last_heartbeat_at timestamptz,updated_at timestamptz);
     CREATE TABLE device_status(device_id text PRIMARY KEY,state device_connection_state,last_location_at timestamptz,last_heartbeat_at timestamptz,connected_at timestamptz,current_position point,current_speed real,current_ignition boolean,current_gps_valid boolean,current_satellites integer,current_battery_percent real,current_gsm_signal integer,updated_at timestamptz);
     CREATE FUNCTION ST_MakePoint(double precision,double precision) RETURNS point LANGUAGE SQL AS 'SELECT point($1,$2)';
     CREATE FUNCTION ST_SetSRID(point,integer) RETURNS point LANGUAGE SQL AS 'SELECT $1';`);
@@ -92,4 +92,10 @@ it('does not let replay keep a stale moving state alive or overwrite current ign
   const later=new Date(+now+180000);
   await mergeLocation(client,'d',{...fix(41),ignition:false,serverReceivedAt:later,trackerTimestamp:new Date(+now-35*60000)},5);
   expect(await status()).toMatchObject({state:'IDLE',current_speed:null,current_ignition:true});
+});
+it('ignores heartbeats from the tracker of a soft-deleted vehicle (even if the device row is still active)',async()=>{
+  await db.exec("UPDATE devices SET deleted_at=now() WHERE id='d'");
+  await mergeHeartbeat(client,'test',now,{ignition:true,charging:true},5);
+  expect((await db.query('SELECT count(*)::int AS n FROM device_status')).rows[0]).toEqual({n:0});
+  expect((await db.query("SELECT last_heartbeat_at FROM devices WHERE id='d'")).rows[0]).toEqual({last_heartbeat_at:null});
 });

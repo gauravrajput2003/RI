@@ -7,7 +7,7 @@ import {AppError} from '../../lib/errors.js';
 import {userScopeCte} from '../authorization/scope.js';
 
 async function snapshot(client:PoolClient,actor:string,id:string,lock=false):Promise<RelaySnapshot>{
- const visible=await client.query(`${userScopeCte} SELECT v.id FROM vehicles v JOIN user_scope s ON s.id=v.owner_id WHERE v.id=$2${lock?' FOR UPDATE OF v':''}`,[actor,id]);
+ const visible=await client.query(`${userScopeCte} SELECT v.id FROM vehicles v JOIN user_scope s ON s.id=v.owner_id AND v.deleted_at IS NULL WHERE v.id=$2${lock?' FOR UPDATE OF v':''}`,[actor,id]);
  if(!visible.rows[0])throw new AppError(404,'VEHICLE_NOT_FOUND','Vehicle not found');
  return (await client.query<{snapshot:RelaySnapshot}>('SELECT relay_command_snapshot($1) snapshot',[id])).rows[0].snapshot;
 }

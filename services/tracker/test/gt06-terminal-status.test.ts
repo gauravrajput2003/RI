@@ -68,9 +68,9 @@ describe('persistence merge',()=>{
     const fresh=(location:typeof base)=>({...location,serverReceivedAt:new Date(),trackerTimestamp:new Date()});
     const plain=client();await mergeCurrentLocation(plain as never,'d',fresh(base),5);
     expect(plain.query).toHaveBeenCalledTimes(1);
-    expect(String(plain.query.mock.calls[0][0])).not.toContain('current_charging');
+    expect(String((plain.query.mock.calls as unknown as unknown[][])[0][0])).not.toContain('current_charging');
     const withStatus=client();await mergeCurrentLocation(withStatus as never,'d',fresh(decoder.decode(alarm(0x44,5,3),new Date()).location!),5);
     expect(withStatus.query).toHaveBeenCalledTimes(2);
-    expect(withStatus.query.mock.calls[1][1]).toEqual(expect.arrayContaining([true,5]));
+    expect((withStatus.query.mock.calls as unknown as unknown[][])[1][1]).toEqual(expect.arrayContaining([true,5]));
   });
 });

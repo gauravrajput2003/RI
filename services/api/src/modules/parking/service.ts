@@ -17,7 +17,7 @@ async function scopedVehicle(client:PoolClient,actor:string,id:string,lock=false
  const row=(await client.query<Vehicle>(`${userScopeCte} SELECT v.id,v.owner_id,v.vehicle_number,v.active,
   a.id AS assignment_id,a.device_id,d.active AS device_active,d.owner_id AS device_owner,d.last_seen_at,
   (SELECT count(*)::int FROM vehicle_device_assignments WHERE vehicle_id=v.id AND unassigned_at IS NULL) assignment_count
- FROM vehicles v JOIN user_scope scope ON scope.id=v.owner_id
+ FROM vehicles v JOIN user_scope scope ON scope.id=v.owner_id AND v.deleted_at IS NULL
  LEFT JOIN vehicle_device_assignments a ON a.vehicle_id=v.id AND a.unassigned_at IS NULL
  LEFT JOIN devices d ON d.id=a.device_id WHERE v.id=$2${lock?' FOR UPDATE OF v':''}`,[actor,id])).rows[0];
  if(!row)throw new AppError(404,'VEHICLE_NOT_FOUND','Vehicle not found');return row;

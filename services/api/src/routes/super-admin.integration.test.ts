@@ -18,7 +18,7 @@ beforeAll(async()=>{
   process.env.ACCOUNT_PASSWORD_ENCRYPTION_KEY='a'.repeat(64);
   process.env.DATABASE_URL='postgresql://unused:unused@localhost/unused';process.env.JWT_SECRET=secret;process.env.JWT_REFRESH_SECRET=secret+'-refresh';process.env.INTERNAL_TRACKER_SECRET=secret+'-internal';process.env.EXPECTED_PACKET_INTERVAL_SECONDS='10';process.env.NO_SIGNAL_TIMEOUT_MINUTES='30';
   state.db=new PGlite();
-  for(const name of ['001_initial.sql','002_current_device_state.sql','003_web_admin_foundation.sql','004_client_management.sql','005_vehicle_management.sql','009_coin_distribution.sql','012_vehicle_installation_info.sql','013_user_ownership_integrity.sql','014_packet_health_permission.sql','015_account_password_recovery.sql','016_coin_management.sql','017_device_sim_info.sql','018_admin_permissions.sql','021_reverse_geocoding.sql','022_cell_location_cache.sql','023_device_state_since.sql','025_mobile_voice_push.sql','026_mobile_cached_voice.sql','028_vehicle_relay_commands.sql','029_parking_mode.sql','030_parking_reference_accuracy.sql','031_gt06_relay_dispatch.sql','032_relay_wire_evidence.sql','033_relay_probe_heartbeat.sql','034_login_device_limits.sql','035_device_terminal_status.sql']){
+  for(const name of ['001_initial.sql','002_current_device_state.sql','003_web_admin_foundation.sql','004_client_management.sql','005_vehicle_management.sql','009_coin_distribution.sql','012_vehicle_installation_info.sql','013_user_ownership_integrity.sql','014_packet_health_permission.sql','015_account_password_recovery.sql','016_coin_management.sql','017_device_sim_info.sql','018_admin_permissions.sql','021_reverse_geocoding.sql','022_cell_location_cache.sql','023_device_state_since.sql','025_mobile_voice_push.sql','026_mobile_cached_voice.sql','027_driver_management.sql','028_vehicle_relay_commands.sql','029_parking_mode.sql','030_parking_reference_accuracy.sql','031_gt06_relay_dispatch.sql','032_relay_wire_evidence.sql','033_relay_probe_heartbeat.sql','034_login_device_limits.sql','035_device_terminal_status.sql','036_vehicle_soft_delete.sql']){
     let sql=await readFile(new URL(`../../../../database/migrations/${name}`,import.meta.url),'utf8');sql=sql.replace(/CREATE EXTENSION IF NOT EXISTS \w+;/g,'').replace(/geography\(Point, 4326\)/g,'point').replace(/CREATE INDEX locations_position_gist[^;]+;/g,'');await state.db.exec(sql);
   }
   await state.db.exec(`CREATE DOMAIN geometry AS point; CREATE FUNCTION ST_Distance(geometry,geometry) RETURNS double precision LANGUAGE SQL AS 'SELECT 0::double precision';`);
@@ -77,6 +77,48 @@ it('lets the super-admin read, edit, and deactivate deeply nested records',async
   await request(app).delete(`/api/v1/admins/${b}`).set(auth()).expect(204);
   expect((await state.db!.query('SELECT active FROM vehicles WHERE id=$1',[vehicle])).rows[0]).toEqual({active:false});
   await request(app).delete(`/api/v1/clients/${client}`).set(auth()).expect(409);
+});
+it('soft-deletes a vehicle: hidden everywhere, history kept, same IMEI and vehicle number can be added again',async()=>{
+  const ids=async(path:string,as=auth())=>((await request(app).get(`/api/v1${path}`).set(as).expect(200)).body.data as {id:string}[]).map(row=>row.id);
+  expect(await ids('/fleet-vehicles')).toContain(vehicle);
+  const history=async()=>(await state.db!.query<{n:number}>('SELECT count(*)::int AS n FROM locations WHERE vehicle_id=$1',[vehicle])).rows[0].n;
+  const before=await history();expect(before).toBeGreaterThan(0);
+  // 403 for a role that may not delete, 404 for a vehicle outside the actor's scope or one that does not exist
+  await request(app).delete(`/api/v1/fleet-vehicles/${vehicle}`).set(auth(client,'CLIENT')).expect(403);
+  await request(app).delete(`/api/v1/fleet-vehicles/${vehicle}`).set(auth(other,'ADMIN')).expect(404);
+  await request(app).delete(`/api/v1/fleet-vehicles/${randomUUID()}`).set(auth()).expect(404);
+  expect((await state.db!.query('SELECT deleted_at FROM vehicles WHERE id=$1',[vehicle])).rows[0]).toEqual({deleted_at:null});
+  // delete (an admin inside the hierarchy may delete too; super-admin is covered by the same scope rule)
+  const removed=await request(app).delete(`/api/v1/fleet-vehicles/${vehicle}`).set(auth(a,'ADMIN')).expect(200);
+  expect(removed.body.data).toMatchObject({id:vehicle,vehicle_number:'DEEP-01',deleted_by:a});
+  await request(app).delete(`/api/v1/fleet-vehicles/${vehicle}`).set(auth()).expect(404);
+  // excluded from lists, counts, search, detail and the mobile list/detail
+  const list=await request(app).get('/api/v1/fleet-vehicles').query({search:'DEEP-01'}).set(auth()).expect(200);
+  expect(list.body.data.map((row:{id:string})=>row.id)).not.toContain(vehicle);
+  const all=await request(app).get('/api/v1/fleet-vehicles').set(auth()).expect(200);
+  expect(all.body.data.map((row:{id:string})=>row.id)).toEqual([otherVehicle]);expect(all.body.counts.ALL).toBe(1);
+  await request(app).get(`/api/v1/fleet-vehicles/${vehicle}`).set(auth()).expect(404);
+  expect(await ids('/vehicles')).toEqual([otherVehicle]);
+  await request(app).get(`/api/v1/vehicles/${vehicle}`).set(auth()).expect(404);
+  await request(app).get(`/api/v1/vehicles/${vehicle}/latest-location`).set(auth()).expect(404);
+  await request(app).put(`/api/v1/fleet-vehicles/${vehicle}`).set(auth()).send(payload()).expect(404);
+  // nothing was removed: the row, its trip/location history and the retired tracker are still stored
+  expect(await history()).toBe(before);
+  expect((await state.db!.query('SELECT deleted_at IS NOT NULL AS gone,deleted_by,active FROM vehicles WHERE id=$1',[vehicle])).rows[0]).toEqual({gone:true,deleted_by:a,active:false});
+  expect((await state.db!.query('SELECT active,deleted_at IS NOT NULL AS gone FROM devices WHERE id=$1',[device])).rows[0]).toEqual({active:false,gone:true});
+  expect((await state.db!.query('SELECT count(*)::int AS n FROM vehicle_device_assignments WHERE vehicle_id=$1 AND unassigned_at IS NULL',[vehicle])).rows[0]).toEqual({n:0});
+  // the retired tracker no longer belongs to any live vehicle, so the GPS listener ignores it
+  expect((await state.db!.query("SELECT count(*)::int AS n FROM devices WHERE imei='GPS-12345' AND active=true AND deleted_at IS NULL")).rows[0]).toEqual({n:0});
+  // the same IMEI and the same vehicle number can be added again
+  const again=await request(app).post('/api/v1/fleet-vehicles').set(auth()).send(payload()).expect(201);
+  expect(again.body.data.id).not.toBe(vehicle);expect(again.body.data.vehicle_number).toBe('DEEP-01');
+  expect(await ids('/fleet-vehicles')).toContain(again.body.data.id);expect(await ids('/fleet-vehicles')).not.toContain(vehicle);
+  expect((await state.db!.query("SELECT active,deleted_at,owner_id FROM devices WHERE imei='GPS-12345'")).rows).toEqual([{active:true,deleted_at:null,owner_id:client}]);
+  expect((await state.db!.query('SELECT vehicle_id FROM vehicle_device_assignments WHERE device_id=$1 AND unassigned_at IS NULL',[device])).rows).toEqual([{vehicle_id:again.body.data.id}]);
+  // a live duplicate is still rejected
+  await request(app).post('/api/v1/fleet-vehicles').set(auth()).send({...payload(),deviceImei:'GPS-77777'}).expect(409);
+  // the old row keeps its history and can be deleted-again by id only as a 404
+  expect(await history()).toBe(before);
 });
 it.each(['DEEP-01','GPS-12345','9876543210'])('looks up the entire current device ownership chain by %s',async search=>{
   const response=await request(app).get('/api/v1/web/device-lookup').query({search}).set(auth()).expect(200);

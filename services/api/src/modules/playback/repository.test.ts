@@ -8,7 +8,7 @@ import {playbackPoints} from './repository.js';
 beforeAll(async()=>{
  db=new PGlite();
  await db.exec(`CREATE TABLE users(id text,owner_id text);INSERT INTO users VALUES('admin',null),('client','admin'),('other',null);
- CREATE TABLE vehicles(id text,owner_id text);INSERT INTO vehicles VALUES('bike','client');
+ CREATE TABLE vehicles(id text,owner_id text,deleted_at timestamptz);INSERT INTO vehicles VALUES('bike','client');
  CREATE TABLE locations(id serial,vehicle_id text,device_id text,tracker_timestamp timestamptz,server_received_at timestamptz,latitude double precision,longitude double precision,speed real,course real,ignition boolean,gps_valid boolean,odometer real,position point,metadata jsonb,protocol text);
  CREATE FUNCTION ST_Distance(point,point) RETURNS double precision LANGUAGE SQL AS $$SELECT 6371000*2*asin(least(1,sqrt(power(sin(radians(($2[1]-$1[1])/2)),2)+cos(radians($1[1]))*cos(radians($2[1]))*power(sin(radians(($2[0]-$1[0])/2)),2))))$$;`);
 },30000);

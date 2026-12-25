@@ -28,7 +28,7 @@ const fleetCte=`${userScopeCte}, fleet AS (
       ELSE 'UNREACHABLE'
     END AS fleet_status
   FROM vehicles v
-  JOIN user_scope scope ON scope.id=v.owner_id
+  JOIN user_scope scope ON scope.id=v.owner_id AND v.deleted_at IS NULL
   JOIN users owner ON owner.id=v.owner_id
   LEFT JOIN LATERAL (
     SELECT device.*,assignment.assigned_at AS current_assigned_at FROM vehicle_device_assignments assignment

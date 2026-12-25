@@ -69,7 +69,7 @@ mobileApi.get('/session', route(async (req, res) => {
 }));
 mobileApi.get('/vehicles/:id', permission(P.vehicleView), route(async (req, res) => {
   const id = await visible(req);
-  const row = (await query(`SELECT id,vehicle_number,alias,remark,vehicle_type,mileage,odometer,overspeed_limit,gps_location,billing_start,billing_due FROM vehicles WHERE id=$1`, [id])).rows[0];
+  const row = (await query(`SELECT id,vehicle_number,alias,remark,vehicle_type,mileage,odometer,overspeed_limit,gps_location,billing_start,billing_due FROM vehicles WHERE id=$1 AND deleted_at IS NULL`, [id])).rows[0];
   res.json({ success: true, data: row });
 }));
 mobileApi.patch('/vehicles/:id', permission(P.vehicleEdit), route(async (req, res) => {

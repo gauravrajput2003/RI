@@ -143,6 +143,6 @@ webApi.post('/mobile/fleet-vehicles', authorize('CLIENT'), asyncRoute(async (req
 }));
 const vehicleUpdateBody=vehicleBody.innerType().extend({deviceImei:z.string().trim().max(32).regex(/^[a-zA-Z0-9-]*$/),deviceProtocol:z.enum(['GT06','W15','']),simOperator:z.enum(['Jio','Airtel','VI','']),mileage:z.coerce.number().min(0).nullable(),overspeedLimit:z.coerce.number().positive().nullable()}).refine(value=>!value.billingStart||!value.billingDue||value.billingDue>=value.billingStart,{message:'Invalid billing dates'});
 webApi.put('/fleet-vehicles/:id',authorize('SUPER_ADMIN','ADMIN'),asyncRoute(async(req,res)=>{res.json({success:true,data:await vehicleManagement.updateManagedVehicle(req.user!.id,z.string().uuid().parse(req.params.id),vehicleUpdateBody.parse(req.body))})}));
-webApi.delete('/fleet-vehicles/:id',authorize('SUPER_ADMIN','ADMIN'),asyncRoute(async(req,res)=>{res.json({success:true,data:await vehicleManagement.deactivateManagedVehicle(req.user!.id,z.string().uuid().parse(req.params.id))})}));
+webApi.delete('/fleet-vehicles/:id',authorize('SUPER_ADMIN','ADMIN'),asyncRoute(async(req,res)=>{res.json({success:true,data:await vehicleManagement.deleteManagedVehicle(req.user!.id,z.string().uuid().parse(req.params.id))})}));
 
 webApi.post('/clients/:id/reset-login-devices',authorize('SUPER_ADMIN','ADMIN'),asyncRoute(async(req,res)=>{res.json({success:true,data:await clients.resetLoginDevices(req.user!.id,z.string().uuid().parse(req.params.id))})}));

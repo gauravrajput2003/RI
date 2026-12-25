@@ -13,7 +13,7 @@ export const listDevices = (owner: string, limit: number) => activityQuery(`
 // A device may move between customers. Its current assignment cannot grant
 // access to historical events; only the event's recorded vehicle does that.
 export const listEvents = (owner: string, limit: number) => query(`
-  SELECT e.* FROM events e JOIN vehicles v ON v.id=e.vehicle_id
+  SELECT e.* FROM events e JOIN vehicles v ON v.id=e.vehicle_id AND v.deleted_at IS NULL
   WHERE v.owner_id=$1 ORDER BY e.created_at DESC LIMIT $2`, [owner, limit]);
 
 export const listGroups = (owner: string, limit: number) => query(

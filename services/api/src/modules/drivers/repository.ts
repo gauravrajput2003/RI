@@ -9,7 +9,7 @@ const fields=`d.id,d.name,d.mobile,d.licence_number,d.created_at,
  CASE WHEN v.owner_id IN (SELECT id FROM user_scope) THEN v.vehicle_number END AS vehicle_number`;
 const joins=`LEFT JOIN vehicle_driver_assignments a ON a.driver_id=d.id AND a.unassigned_at IS NULL LEFT JOIN vehicles v ON v.id=a.vehicle_id`;
 async function vehicleOwner(actor:string,vehicle:string){
- const row=(await query<{owner_id:string}>(`${userScopeCte} SELECT owner_id FROM vehicles WHERE id=$2 AND owner_id IN(SELECT id FROM user_scope)`,[actor,vehicle])).rows[0];
+ const row=(await query<{owner_id:string}>(`${userScopeCte} SELECT owner_id FROM vehicles WHERE id=$2 AND deleted_at IS NULL AND owner_id IN(SELECT id FROM user_scope)`,[actor,vehicle])).rows[0];
  if(!row)throw new AppError(404,'VEHICLE_NOT_FOUND','Vehicle not found');return row.owner_id;
 }
 export async function listDrivers(actor:string,limit:number,cursor?:string,vehicle?:string){
@@ -23,7 +23,7 @@ export async function createDriver(actor:string,input:DriverInput,vehicle?:strin
  return transaction(async client=>{
   let owner=actor;
   if(vehicle){
-   const row=(await client.query<{owner_id:string}>(`${userScopeCte} SELECT v.owner_id FROM vehicles v WHERE v.id=$2 AND v.owner_id IN(SELECT id FROM user_scope) FOR SHARE OF v`,[actor,vehicle])).rows[0];
+   const row=(await client.query<{owner_id:string}>(`${userScopeCte} SELECT v.owner_id FROM vehicles v WHERE v.id=$2 AND v.deleted_at IS NULL AND v.owner_id IN(SELECT id FROM user_scope) FOR SHARE OF v`,[actor,vehicle])).rows[0];
    if(!row)throw new AppError(404,'VEHICLE_NOT_FOUND','Vehicle not found');owner=row.owner_id;
   }
   const created=(await client.query<Driver>(`INSERT INTO drivers(owner_id,name,mobile,licence_number) VALUES($1,$2,$3,$4)
@@ -45,7 +45,7 @@ export async function currentDriver(actor:string,vehicle:string):Promise<Vehicle
 }
 export async function assignDriver(actor:string,vehicle:string,driver:string,expected:string|null):Promise<VehicleDriver>{
  try{return await transaction(async client=>{
-  const v=(await client.query<{owner_id:string}>(`${userScopeCte} SELECT v.owner_id FROM vehicles v WHERE v.id=$2 AND v.owner_id IN(SELECT id FROM user_scope) FOR UPDATE OF v`,[actor,vehicle])).rows[0];
+  const v=(await client.query<{owner_id:string}>(`${userScopeCte} SELECT v.owner_id FROM vehicles v WHERE v.id=$2 AND v.deleted_at IS NULL AND v.owner_id IN(SELECT id FROM user_scope) FOR UPDATE OF v`,[actor,vehicle])).rows[0];
   if(!v)throw new AppError(404,'VEHICLE_NOT_FOUND','Vehicle not found');
   const d=(await client.query<Driver&{owner_id:string}>(`${userScopeCte} SELECT d.* FROM drivers d WHERE d.id=$2 AND d.owner_id IN(SELECT id FROM user_scope) FOR UPDATE OF d`,[actor,driver])).rows[0];
   if(!d)throw new AppError(404,'DRIVER_NOT_FOUND','Driver not found');

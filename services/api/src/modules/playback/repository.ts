@@ -6,7 +6,7 @@ import { userScopeCte } from '../authorization/scope.js';
 export const playbackPoints=(actorId:string,vehicleId:string,from:Date,to:Date,limit:number,enrich=true)=>query(`${userScopeCte}, scoped_points AS (
   SELECT l.id,l.device_id,l.tracker_timestamp,l.server_received_at,l.latitude,l.longitude,l.speed,l.course,l.ignition,l.gps_valid,l.odometer,l.position,l.metadata,l.protocol,
     COALESCE(l.tracker_timestamp,l.server_received_at) AS observed_at
-  FROM locations l JOIN vehicles v ON v.id=l.vehicle_id JOIN user_scope scope ON scope.id=v.owner_id
+  FROM locations l JOIN vehicles v ON v.id=l.vehicle_id JOIN user_scope scope ON scope.id=v.owner_id AND v.deleted_at IS NULL
   WHERE l.vehicle_id=$2 AND COALESCE(l.tracker_timestamp,l.server_received_at)>=$3 AND COALESCE(l.tracker_timestamp,l.server_received_at)<$4
     AND l.gps_valid=true AND l.position IS NOT NULL
     AND l.latitude BETWEEN -90 AND 90 AND l.longitude BETWEEN -180 AND 180
