@@ -1,5 +1,6 @@
 import {createContext,useContext,useEffect,useRef,useSyncExternalStore,type ReactNode} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
+import {Navigate} from 'react-router-dom';
 import {permissionKeys,hasEffectivePermission,type PermissionKey} from '../../../../packages/shared-types/src/permissions';
 import {api,errorMessage} from '../services/api/client';
 import {claims,getTokens} from './auth';
@@ -22,6 +23,8 @@ export function PermissionsProvider({children}:{children:ReactNode}) {
     }
     previous.current=signature;
   },[query.data,cache]);
+  // Signed out (session expired or rejected): go to the login page instead of waiting on a query that can never run.
+  if(!token)return <Navigate to="/login" replace/>;
   if(query.isPending)return <div className="route-loader" role="status">Loading access permissions…</div>;
   if(query.isError)return <section className="page"><h1>Unable to verify access</h1><p role="alert">{errorMessage(query.error)}</p><button className="button" disabled={query.isFetching} onClick={()=>void query.refetch({cancelRefetch:false})}>Retry</button></section>;
   const data=query.data;
