@@ -12,6 +12,8 @@ dotenv.config({ path: path.resolve(__dirname, '../../../../.env') });
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   API_PORT: z.coerce.number().int().positive().default(3000),
+  // Interface to listen on. Empty = all interfaces (local development, phones on the LAN). Use 127.0.0.1 behind Nginx so port 3000 is not reachable from outside.
+  API_HOST: z.string().trim().default(''),
   PORT: z.coerce.number().int().positive().optional(),
   DATABASE_URL: z.string().url(),
   ACCOUNT_PASSWORD_ENCRYPTION_KEY: z.preprocess(value=>value===''?undefined:value,z.string().regex(/^[0-9a-fA-F]{64}$/).optional()),

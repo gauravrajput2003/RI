@@ -31,5 +31,6 @@ const mobileAlertSweep=setInterval(()=>{if(mobileAlertBusy)return;mobileAlertBus
  .catch(error=>logger.error({err:error},'mobile push sweep failed')).finally(()=>{mobileAlertBusy=false});
 },5000);mobileAlertSweep.unref();
 const port=env.PORT??env.API_PORT;
-server.listen(port,()=>logger.info({port},'api listening'));
+const host=env.API_HOST||undefined;
+server.listen(port,...(host?[host]:[]),()=>logger.info({port,host:host??'all interfaces'},'api listening'));
 const shutdown=()=>{clearInterval(mobileAlertSweep);clearInterval(unreachableSweep);clearInterval(subscriptionSweep);server.close(()=>pool.end().finally(()=>process.exit(0)))};process.on('SIGTERM',shutdown);process.on('SIGINT',shutdown);
