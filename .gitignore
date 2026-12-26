@@ -19,3 +19,5 @@ apps/mobile/credentials/
 **/*firebase-adminsdk*.json
 **/*service-account*.json
 **/*.p8
+# Android signing keystores must never be committed
+*.jks
