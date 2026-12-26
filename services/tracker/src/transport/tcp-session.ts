@@ -17,6 +17,8 @@ interface Dependencies {
  heartbeat(identity:string,at:Date,metadata:Record<string,unknown>):Promise<unknown>;
  telemetry:{enqueue(location:NormalizedLocation):void};
  redactFrame?(frame:Buffer):string;
+ /** Reply to GT06 0x12 location packets (before any database work). Default false. */
+ ackLocation?:boolean;
 }
 /** Framing/receipt ACKs never wait behind persistence or relay DB transactions. */
 export function attachTrackerSocket(socket:Socket,deps:Dependencies){
@@ -70,6 +72,8 @@ export function attachTrackerSocket(socket:Socket,deps:Dependencies){
      logger.info({...fields(),protocol:adapter.protocol,packetType:message.type,receivedAt:receivedAt.toISOString(),ignition:message.metadata?.ignition,gpsPositioned:message.metadata?.gpsPositioned},'tracker packet received');
      const controlAck=message.type==='login'||message.type==='heartbeat';
      if(controlAck&&!acknowledged&&message.acknowledgement)writeAck(message.acknowledgement);
+     // Optional: some firmware queues and resends locations until answered. Reply immediately (before persistence) and without a log line per point.
+     if(deps.ackLocation&&!acknowledged&&adapter.protocol==='GT06'&&frame[gt06ProtocolOffset(frame)]===0x12&&message.acknowledgement&&socket.writable&&!socket.destroyed){socket.write(Buffer.from(message.acknowledgement));acknowledged=true;}
      if(message.imei){connection.context.identityType='IMEI';connection.context.identityValue=message.imei;}
      if(message.location){
       const processingStartedAt=Date.now();message.location.imei=connection.context.identityValue??'';

@@ -17,7 +17,7 @@ const telemetry=new LiveTelemetryQueue(new HttpTelemetryBoundary(env.INTERNAL_AP
 const sockets=new Set<net.Socket>();
 const server=net.createServer(socket=>{
  sockets.add(socket);socket.once('close',()=>sockets.delete(socket));
- attachTrackerSocket(socket,{registry:protocolRegistry,framing:framingRegistry,resolver:deviceProtocolResolver,commands,logger,timeoutMs:env.TRACKER_SOCKET_TIMEOUT_MS,persist,heartbeat:markHeartbeat,telemetry,redactFrame:frame=>redactRelayReply(relayModels,'',frame.toString('hex')).hex});
+ attachTrackerSocket(socket,{registry:protocolRegistry,framing:framingRegistry,resolver:deviceProtocolResolver,commands,logger,timeoutMs:env.TRACKER_SOCKET_TIMEOUT_MS,ackLocation:env.GT06_ACK_LOCATION,persist,heartbeat:markHeartbeat,telemetry,redactFrame:frame=>redactRelayReply(relayModels,'',frame.toString('hex')).hex});
 });
 server.on('error',error=>{logger.error({err:error,port:env.TCP_PORT},'tracker server listen failed');clearInterval(relayTimer);void pool.end().finally(()=>process.exit(1));});
 server.listen(env.TCP_PORT,()=>logger.info({port:env.TCP_PORT},'tracker listening'));
