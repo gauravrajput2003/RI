@@ -1,5 +1,6 @@
 import {useState,type ReactNode} from 'react';
 import {AddressAttribution,AddressCaption} from './AddressAttribution';
+import {DataDelayNote} from './DataDelayNote';
 import {addressCaption,addressText} from '../../lib/address';
 import {Link} from 'react-router-dom';
 import {ChevronDown,ChevronUp,Clock3,Gauge,MoreVertical,MapPinned,Route,X} from 'lucide-react';
@@ -26,6 +27,7 @@ export function SelectedVehicleSummary({vehicle,onClose}:{vehicle:FleetVehicle;o
    <strong>{vehicle.vehicle_number}</strong>
    <div className="summary-actions"><PermissionAction permission={PERMISSIONS.playbackView}><Link className="summary-action" to={`/dashboard/playback?vehicleId=${encodeURIComponent(vehicle.id)}`}>History</Link></PermissionAction><button type="button" className="summary-action" onClick={()=>setMore(value=>!value)} aria-expanded={more}>More<MoreVertical/></button><button type="button" className="summary-close" onClick={onClose} aria-label="Close vehicle summary"><X/></button></div>
   </header>
+   <div style={{padding:'0 14px'}}><DataDelayNote vehicle={vehicle}/></div>
   <div className="summary-metric-row summary-primary">
    <Metric icon={detailImage('speed.png')} label="Speed" value={speed(vehicle.speed)} tone="orange"/>
    <Metric icon={detailImage('status.png')} label="Status" value={statusLabel(vehicle.fleet_status)} tone="blue"/>

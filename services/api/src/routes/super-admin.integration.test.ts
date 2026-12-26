@@ -78,6 +78,20 @@ it('lets the super-admin read, edit, and deactivate deeply nested records',async
   expect((await state.db!.query('SELECT active FROM vehicles WHERE id=$1',[vehicle])).rows[0]).toEqual({active:false});
   await request(app).delete(`/api/v1/clients/${client}`).set(auth()).expect(409);
 });
+it('packet health reports the newest GPS point and how late it was when it arrived',async()=>{
+  await state.db!.query("DELETE FROM locations WHERE device_id=$1",[device]);
+  await state.db!.query("INSERT INTO locations(vehicle_id,device_id,tracker_timestamp,server_received_at,latitude,longitude,speed,gps_valid,protocol) VALUES($1,$2,'2026-12-26T10:21:09Z','2026-12-26T12:23:18Z',28,76,20,true,'GT06'),($1,$2,'2026-12-26T10:21:29Z','2026-12-26T12:24:33Z',28,76,20,true,'GT06')",[vehicle,device]);
+  const rows=(await request(app).get('/api/v1/web/packet-health').set(auth()).expect(200)).body.data as {id:string;last_gps_at:string;gps_data_delay_seconds:number|null;gps_data_delayed:boolean}[];
+  const late=rows.find(row=>row.id===device)!;
+  expect(new Date(late.last_gps_at).toISOString()).toBe('2026-12-26T10:21:29.000Z');
+  expect(late).toMatchObject({gps_data_delay_seconds:7384,gps_data_delayed:true});
+  // a device that has never sent a GPS point has no delay figure and is not flagged
+  const none=rows.find(row=>row.id===otherDevice)!;
+  await state.db!.query("DELETE FROM locations WHERE device_id=$1",[otherDevice]);
+  const again=(await request(app).get('/api/v1/web/packet-health').set(auth()).expect(200)).body.data as typeof rows;
+  expect(none).toBeDefined();
+  expect(again.find(row=>row.id===otherDevice)).toMatchObject({gps_data_delay_seconds:null,gps_data_delayed:false});
+});
 it('soft-deletes a vehicle: hidden everywhere, history kept, same IMEI and vehicle number can be added again',async()=>{
   const ids=async(path:string,as=auth())=>((await request(app).get(`/api/v1${path}`).set(as).expect(200)).body.data as {id:string}[]).map(row=>row.id);
   expect(await ids('/fleet-vehicles')).toContain(vehicle);

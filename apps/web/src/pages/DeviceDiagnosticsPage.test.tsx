@@ -32,6 +32,18 @@ it('packet health shows an empty state when no listed tracker has a vehicle',asy
   mocks.get.mockImplementation(async(path:string)=>path==='/account-summary'?{data:{data:{can_view_packet_health:true}}}:{data:{data:[{id:'x',imei:'354778341976804',sim_number:null,vehicle_number:null,packet_health:'silent',seconds_since_last_packet:null,expected_packet_interval_seconds:10,last_seen_at:null}],pagination:{page:1,pageSize:25,total:1}}});
   show(true);expect(await screen.findByText('No devices with a vehicle')).toBeVisible();expect(screen.queryByText('354778341976804')).not.toBeInTheDocument();
 });
+it('packet health shows the last GPS time and flags a tracker whose GPS data is delayed',async()=>{
+  const base={sim_number:'7878787878',client_name:'sera singh',admin_name:'abhishek',packet_health:'on-time',seconds_since_last_packet:3,expected_packet_interval_seconds:10,last_seen_at:'2026-12-26T12:24:35Z'};
+  mocks.get.mockImplementation(async(path:string)=>path==='/account-summary'?{data:{data:{can_view_packet_health:true}}}:{data:{data:[
+    {...base,id:'a',imei:'350644270250948',vehicle_number:'HY12AY1010',last_gps_at:'2026-12-26T10:21:29Z',gps_data_delay_seconds:7384,gps_data_delayed:true},
+    {...base,id:'b',imei:'111111111111111',vehicle_number:'LIVE-01',last_gps_at:'2026-12-26T12:24:30Z',gps_data_delay_seconds:3,gps_data_delayed:false},
+    {...base,id:'c',imei:'222222222222222',vehicle_number:'NEW-01',last_gps_at:null,gps_data_delay_seconds:null,gps_data_delayed:false},
+  ],pagination:{page:1,pageSize:25,total:3}}});
+  show(true);
+  expect(await screen.findByText('Delayed 2 h 3 min')).toBeVisible();
+  expect(screen.getByRole('columnheader',{name:/Last GPS Time/})).toBeVisible();expect(screen.getByRole('columnheader',{name:/GPS Data Delay/})).toBeVisible();
+  expect(screen.getByText('On time')).toBeVisible();expect(screen.getAllByText('No GPS data yet')).toHaveLength(2);
+});
 it('does not request packet health when admin permission is disabled',async()=>{
   mocks.role='ADMIN';show(true);expect(await screen.findByText('Access unavailable')).toBeVisible();
   expect(mocks.get.mock.calls.some(call=>call[0]==='/web/packet-health')).toBe(false);

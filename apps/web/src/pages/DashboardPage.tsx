@@ -1,4 +1,5 @@
 import {AddressAttribution,AddressCaption} from '../features/dashboard/AddressAttribution';
+import {DataDelayNote} from '../features/dashboard/DataDelayNote';
 import {addressCaption,addressText} from '../lib/address';
 import {useDeferredValue,useEffect,useMemo,useRef,useState} from 'react';
 import {SearchableSelect} from '../components/ui/SearchableSelect';
@@ -80,7 +81,7 @@ export function DashboardPage(){
   vehicle:{key:'vehicle',label:'Vehicle',sortValue:row=>row.vehicle_number,render:row=><div className="vehicle-identity"><strong>{row.vehicle_number}</strong><span>{row.alias||row.device_id||row.vehicle_type||'Unlabelled vehicle'}</span></div>},
   client:{key:'client',label:'Client',sortValue:row=>row.client_name||row.client_username||row.owner_email,render:row=>row.client_name||row.client_username||row.owner_email},
   speed:{key:'speed',label:'Speed',sortValue:row=>row.speed,render:row=>speed(row.speed)},
-  gps:{key:'gps',label:'GPS',sortValue:row=>row.server_received_at,render:row=>dateTime(row.server_received_at)},
+  gps:{key:'gps',label:'GPS',sortValue:row=>row.tracker_timestamp||row.server_received_at,render:row=><span>{dateTime(row.tracker_timestamp||row.server_received_at)}<DataDelayNote vehicle={row}/></span>},
   since:{key:'since',label:'Since',sortValue:row=>row.status_since_at,render:row=>dateTime(row.status_since_at)},
   todayKm:{key:'todayKm',label:'TodayKm',sortValue:row=>row.today_distance_km,render:row=>km(row.today_distance_km)},
   todayDuration:{key:'todayDuration',label:'TodayDu',sortValue:row=>row.today_running_seconds,render:row=>duration(row.today_running_seconds)},

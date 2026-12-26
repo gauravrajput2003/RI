@@ -2,9 +2,20 @@ import {query} from '../../db/pool.js';
 import {userScopeCte} from '../authorization/scope.js';
 import {packetActivity} from './activity.js';
 
+/** Same rule the tracker uses: a position older than this when it arrived is not treated as live. */
+export const DELAYED_GPS_SECONDS=120;
+/** How late the newest GPS point was when the server received it. Independent of the viewer's clock. */
+export function gpsDataDelay(gpsAt:Date|string|null|undefined,receivedAt:Date|string|null|undefined){
+  const gps=gpsAt?new Date(gpsAt).getTime():NaN,received=receivedAt?new Date(receivedAt).getTime():NaN;
+  if(!Number.isFinite(gps)||!Number.isFinite(received))return {gps_data_delay_seconds:null,gps_data_delayed:false};
+  const seconds=Math.max(0,Math.round((received-gps)/1000));
+  return {gps_data_delay_seconds:seconds,gps_data_delayed:seconds>=DELAYED_GPS_SECONDS};
+}
+
 export async function deviceLookup(actorId:string,search:string,page:number,pageSize:number){
   const result=await query(`${userScopeCte}
     SELECT d.id,d.imei,d.sim_number,d.protocol,d.active,d.last_seen_at,
+      gps.last_gps_at,gps.last_gps_received_at,
       v.id AS vehicle_id,v.vehicle_number,v.sim_info,v.gps_location,
       owner.id AS client_id,owner.name AS client_name,owner.username AS client_username,owner.email AS client_email,
       admin.id AS admin_id,admin.name AS admin_name,admin.username AS admin_username,admin.email AS admin_email,
@@ -12,6 +23,7 @@ export async function deviceLookup(actorId:string,search:string,page:number,page
     FROM devices d
     LEFT JOIN vehicle_device_assignments a ON a.device_id=d.id AND a.unassigned_at IS NULL
     LEFT JOIN vehicles v ON v.id=a.vehicle_id
+    LEFT JOIN LATERAL (SELECT l.tracker_timestamp AS last_gps_at,l.server_received_at AS last_gps_received_at FROM locations l WHERE l.device_id=d.id AND l.tracker_timestamp IS NOT NULL ORDER BY l.tracker_timestamp DESC LIMIT 1) gps ON true
     LEFT JOIN users owner ON owner.id=COALESCE(v.owner_id,d.owner_id)
     LEFT JOIN users admin ON admin.id=owner.owner_id
     WHERE d.deleted_at IS NULL AND (owner.id IN (SELECT id FROM user_scope) OR
@@ -23,5 +35,5 @@ export async function deviceLookup(actorId:string,search:string,page:number,page
 
 export async function packetHealth(actorId:string,search:string,page:number,pageSize:number){
   const result=await deviceLookup(actorId,search,page,pageSize),now=new Date();
-  return {...result,rows:result.rows.map(row=>({...row,...packetActivity(row.last_seen_at,now)}))};
+  return {...result,rows:result.rows.map(row=>({...row,...packetActivity(row.last_seen_at,now),...gpsDataDelay(row.last_gps_at,row.last_gps_received_at)}))};
 }
