@@ -3,7 +3,7 @@ import {addressCaption,addressText} from '../../lib/address';
 import {X} from 'lucide-react';
 import type {FleetVehicle} from '../../types';
 import {coordinates,dateTime,speed} from '../../lib/format';
-const km=(value:number|null)=>value==null?'Unavailable':`${Number(value).toFixed(1)} km`;
+const km=(value:number|null)=>value==null?'0.0 km':`${Number(value).toFixed(1)} km`;
 export function VehiclePopup({vehicle,onClose}:{vehicle:FleetVehicle;onClose?:()=>void}){
  const fields=[
   {label:'Speed',icon:'speed.png',value:speed(vehicle.speed)},

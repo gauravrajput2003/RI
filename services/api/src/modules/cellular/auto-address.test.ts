@@ -56,6 +56,35 @@ describe('ADDRESS_SOURCE=auto fallback chain',()=>{
     expect((await run([{...fix,metadata:{address:'Stored'}}],true))[0]).toMatchObject({address:'Stored',address_source:'gps'});
   });
 });
+describe('auto fallback to the address where the vehicle last stopped',()=>{
+  const old=(extra:Record<string,unknown>={})=>({vehicle_id:'v',address:'Stop road',attribution:'Geoapify',latitude:28.8678,longitude:76.5943,at:new Date('2026-10-14T04:00:00Z'),...extra});
+  beforeEach(()=>{mocks.enrich.mockImplementation(async(rows:Record<string,unknown>[])=>rows);});
+  it('a few metres of GPS drift at the same stop shows the stop address as a normal address (no flicker, no label)',async()=>{
+    mocks.query.mockResolvedValue({rows:[old()]});
+    const [row]=await run([{...fix,latitude:28.86785,longitude:76.59435}]);
+    expect(row).toMatchObject({address:'Stop road',address_source:'gps',address_label:null,address_attribution:'Geoapify'});
+    expect(String(mocks.query.mock.calls[0][0])).toContain("metadata ? 'address'");
+  });
+  it('a farther old address is shown as "Last known location" with that older time',async()=>{
+    mocks.query.mockResolvedValue({rows:[old({latitude:28.9,longitude:76.7})]});
+    const [row]=await run([fix]);
+    expect(row).toMatchObject({address:'Stop road',address_source:'last_known',address_label:'Last known location',address_at:'2026-10-14T04:00:00.000Z'});
+  });
+  it('still reads as last known when the newest packet has no fix',async()=>{
+    mocks.query.mockResolvedValue({rows:[old()]});
+    expect(await run([{...fix,current_gps_valid:false}])).toEqual([expect.objectContaining({address:'Stop road',address_source:'last_known',address_label:'Last known location'})]);
+  });
+  it('without any stored address the row stays without one (pending lookup, no invented text)',async()=>{
+    mocks.query.mockResolvedValue({rows:[]});
+    expect((await run([fix]))[0]).toMatchObject({address:null,address_source:'gps'});
+  });
+  it('does not query when the address is already known, and survives a failing fallback query',async()=>{
+    mocks.enrich.mockImplementation(async(rows:Record<string,unknown>[])=>rows.map(row=>({...row,address:'Known road'})));
+    expect((await run([fix]))[0]).toMatchObject({address:'Known road'});expect(mocks.query).not.toHaveBeenCalled();
+    mocks.enrich.mockImplementation(async(rows:Record<string,unknown>[])=>rows);mocks.query.mockRejectedValue(new Error('db down'));
+    expect((await run([fix]))[0]).toMatchObject({address:null,address_source:'gps'});
+  });
+});
 describe('legacy ADDRESS_SOURCE values still work',()=>{
   it('gps: GPS address only, no fallback',async()=>{
     mocks.env.ADDRESS_SOURCE='gps';

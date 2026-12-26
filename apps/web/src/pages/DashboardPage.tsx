@@ -19,23 +19,25 @@ import {VehicleIcon} from '../features/vehicles/VehicleIcon';
 import {PageFilterDrawer} from '../features/shell/PageFilterDrawer';
 import {usePageFilterDrawer} from '../features/shell/pageFilterContext';
 import {useCompactLayout} from '../lib/useCompactLayout';
-import {dateTime,speed} from '../lib/format';
+import {dateTime,distanceKm,speed} from '../lib/format';
 
 const filters=[['ALL','All',Car],['OVERSPEED','Overspeed',Gauge],['RUNNING','Running',PlayCircle],['IDLE','Idle',Clock3],['STOPPED','Stopped',PauseCircle],['UNREACHABLE','Unreachable',WifiOff],['NEW','New',Sparkles],['INACTIVE','Inactive',Ban]] as const;
 type FleetResponse=Envelope<FleetVehicle[]>&{counts:Record<FleetStatus,number>;pagination:{page:number;pageSize:number;total:number}};
 type PanelMode='split'|'table'|'map';
 type ColumnKey='sn'|'status'|'vehicle'|'client'|'speed'|'gps'|'since'|'todayKm'|'todayDuration'|'address';
 const operationalColumns:ColumnKey[]=['sn','status','vehicle','speed','gps','since','todayKm','todayDuration','address'];
-const duration=(value:number|null)=>value==null?'Unavailable':`${Math.floor(value/3600).toString().padStart(2,'0')}:${Math.floor(value%3600/60).toString().padStart(2,'0')}`;
-const km=(value:number|null)=>value==null?'Unavailable':`${Number(value).toFixed(1)} km`;
+const duration=(value:number|null)=>value==null?'00:00':`${Math.floor(value/3600).toString().padStart(2,'0')}:${Math.floor(value%3600/60).toString().padStart(2,'0')}`;
+const km=(value:number|null)=>value==null?'0.0 km':`${Number(value).toFixed(1)} km`;
 
 // Live dashboards must never substitute invented coordinates or addresses.
 export function withDashboardPreviewTelemetry(vehicles:FleetVehicle[]):FleetVehicle[]{return vehicles;}
 
+// A few metres of GPS drift keeps the same street address. Only a real move (over ~150 m) clears it until the server returns the new one.
+const movedFar=(from:FleetVehicle,to:Partial<FleetVehicle>)=>distanceKm({latitude:from.latitude,longitude:from.longitude},{latitude:to.latitude??from.latitude,longitude:to.longitude??from.longitude})>0.15;
 export function mergeDashboardTelemetry(vehicle:FleetVehicle,payload:Partial<FleetVehicle>&{gps_valid?:boolean;gpsValid?:boolean}):FleetVehicle {
  const valid=payload.gps_valid??payload.gpsValid;
  const usable=valid===false?Object.fromEntries(Object.entries(payload).filter(([key])=>!['latitude','longitude','tracker_timestamp','server_received_at',...(payload.address_source?[]:['address','address_attribution'])].includes(key))):payload;
- return {...vehicle,...usable,...(Object.hasOwn(payload,'current_speed')?{speed:payload.current_speed as number|null}:{}),...(valid!==false&&vehicle.address_source!=='cell'&&vehicle.address_source!=='unavailable'&&!payload.address&&((payload.latitude!=null&&payload.latitude!==vehicle.latitude)||(payload.longitude!=null&&payload.longitude!==vehicle.longitude))?{address:null,address_attribution:null}:{})};
+ return {...vehicle,...usable,...(Object.hasOwn(payload,'current_speed')?{speed:payload.current_speed as number|null}:{}),...(valid!==false&&vehicle.address_source!=='cell'&&vehicle.address_source!=='unavailable'&&!payload.address&&movedFar(vehicle,payload)?{address:null,address_attribution:null}:{})};
 }
 
 export function DashboardPage(){

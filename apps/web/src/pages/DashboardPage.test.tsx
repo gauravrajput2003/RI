@@ -25,6 +25,8 @@ it('retains the last GPS address on invalid fixes while applying idle status',()
  expect(next).toMatchObject({latitude:previous.latitude,longitude:previous.longitude,address:previous.address,tracker_timestamp:previous.tracker_timestamp,speed:0,fleet_status:'IDLE'});
  expect(mergeDashboardTelemetry(previous,{gpsValid:false,latitude:0,longitude:0,address:null}).address).toBe(previous.address);
  expect(mergeDashboardTelemetry(previous,{gps_valid:true,latitude:29,address:null}).address).toBeNull();
+  // a few metres of GPS drift (stopped vehicle) keeps the address; a real move clears it
+  expect(mergeDashboardTelemetry(previous,{gps_valid:true,latitude:previous.latitude!+0.0002,longitude:previous.longitude!+0.0002}).address).toBe('Rohtak road');
 });
 
 it('accepts a cell address even when GPS has no fix',()=>{

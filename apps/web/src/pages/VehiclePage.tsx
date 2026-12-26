@@ -24,10 +24,10 @@ const cards:[FleetStatus,string,typeof Car][]=[['ALL','All',Car],['OVERSPEED','O
 const dateFilters=[['added','Added'],['subscriptionStart','Subscription Start'],['subscriptionDue','Subscription Due'],['inactive','Inactive Date'],['modified','Modified Date']] as const;
 type DateFilter=typeof dateFilters[number][0];
 type Response=Envelope<ManagedVehicle[]>&{counts:Record<FleetStatus,number>};
-const unavailable=(value:unknown)=>value===null||value===undefined||value===''?'Unavailable':String(value);
+const zero=(value:unknown)=>value===null||value===undefined||value===''?'0':String(value);
 const yesNo=(value:boolean|undefined)=>value===undefined?'Unavailable':value?'Yes':'No';
-const duration=(value:number|null|undefined)=>value==null?'Unavailable':`${Math.floor(Number(value)/3600).toString().padStart(2,'0')}:${Math.floor(Number(value)%3600/60).toString().padStart(2,'0')}`;
-const km=(value:number|null|undefined)=>value==null?'Unavailable':Number(value).toFixed(2);
+const duration=(value:number|null|undefined)=>value==null?'00:00':`${Math.floor(Number(value)/3600).toString().padStart(2,'0')}:${Math.floor(Number(value)%3600/60).toString().padStart(2,'0')}`;
+const km=(value:number|null|undefined)=>value==null?'0.00':Number(value).toFixed(2);
 const years=Array.from({length:8},(_,index)=>String(new Date().getFullYear()-index));
 
 export function VehiclePage(){
@@ -81,8 +81,8 @@ export function VehiclePage(){
   {key:'sim',label:'SIM',sortValue:row=>row.sim_number,render:row=>row.sim_number||'Unavailable'},
   {key:'simType',label:'SIM Type',sortValue:row=>row.sim_type||row.sim_operator,render:row=>row.sim_type||row.sim_operator||'Unavailable'},
   ...clientColumns.slice(4),
-  {key:'mileage',label:'Mileage',sortValue:row=>row.mileage,render:row=>unavailable(row.mileage)},
-  {key:'odometer',label:'Odometer',sortValue:row=>row.odometer,render:row=>unavailable(row.odometer)},
+  {key:'mileage',label:'Mileage',sortValue:row=>row.mileage,render:row=>zero(row.mileage)},
+  {key:'odometer',label:'Odometer',sortValue:row=>row.odometer,render:row=>zero(row.odometer)},
   {key:'alias',label:'Alias',sortValue:row=>row.alias,render:row=>row.alias||'Unavailable'},
   {key:'active',label:'Active',sortValue:row=>row.active?1:0,render:row=>yesNo(row.active)},
   {key:'subscriptionStart',label:'Subscription Start',sortValue:row=>row.billing_start,render:row=>dateTime(row.billing_start)},
@@ -91,7 +91,7 @@ export function VehiclePage(){
   {key:'wire',label:'Wire',sortValue:row=>row.ignition_wiring,render:row=>row.ignition_wiring?.replaceAll('_',' ')||'Unavailable'},
   {key:'added',label:'Added',sortValue:row=>row.created_at,render:row=>dateTime(row.created_at)},
   {key:'updated',label:'Updated',sortValue:row=>row.updated_at,render:row=>dateTime(row.updated_at)},
-  {key:'coin',label:'Coin',sortValue:row=>Number(row.coins),render:row=>unavailable(row.coins)},
+  {key:'coin',label:'Coin',sortValue:row=>Number(row.coins),render:row=>zero(row.coins)},
   {key:'coinExpiry',label:'Coin Expiry',sortValue:row=>row.billing_due,render:row=>dateTime(row.billing_due)},
   {key:'command',label:'Command',render:row=><button type="button" className="vehicle-row-action" disabled title={`Commands are not enabled for ${row.vehicle_number}`}><Terminal/></button>},
   {key:'remark',label:'Remark',sortValue:row=>row.remark,render:row=>row.remark||'Unavailable'},

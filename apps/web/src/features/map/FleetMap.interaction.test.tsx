@@ -80,12 +80,12 @@ it('renders all supplied field assets and API values, preserves GPS beside a cel
  expect(screen.queryByRole('article')).not.toBeInTheDocument();
 });
 
-it('distinguishes missing telemetry from actual zero and hides a popup when its GPS becomes unavailable',()=>{
+it('shows 0 for missing numeric telemetry and hides a popup when its GPS becomes unavailable',()=>{
  const {container,rerender}=render(<Fleet vehicles={[{...vehicle,speed:null,today_distance_km:null,status_since_at:null,server_received_at:null,address:null}]}/>);
  fireEvent.click(container.querySelector('.leaflet-marker-icon')!);
  let popup=screen.getByRole('article');
- expect(within(popup).getAllByText('Unavailable')).toHaveLength(4);expect(within(popup).getByText('Address unavailable')).toBeTruthy();
- expect(within(popup).queryByText('0.0 km')).not.toBeInTheDocument();
+ expect(within(popup).getAllByText('Unavailable')).toHaveLength(2);expect(within(popup).getByText('Address unavailable')).toBeTruthy();
+ expect(within(popup).getByText('0.0 km')).toBeInTheDocument();expect(within(popup).getByText('0 km/h')).toBeInTheDocument();
  rerender(<Fleet vehicles={[{...vehicle,today_distance_km:0}]}/>);
  popup=screen.getByRole('article');
  expect(within(popup).getByText('0.0 km')).toBeInTheDocument();

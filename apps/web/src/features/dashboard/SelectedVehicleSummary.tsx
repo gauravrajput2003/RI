@@ -8,8 +8,8 @@ import {coordinates,dateTime,speed} from '../../lib/format';
 import {PermissionAction} from '../permissions/PermissionAction';
 import {PERMISSIONS} from '../../../../../packages/shared-types/src/permissions';
 
-const duration=(value:number|null)=>value==null?'Unavailable':`${Math.floor(value/3600).toString().padStart(2,'0')}:${Math.floor(value%3600/60).toString().padStart(2,'0')}`;
-const distance=(value:number|null)=>value==null?'Unavailable':`${Number(value).toFixed(2)} Km`;
+const duration=(value:number|null)=>value==null?'00:00':`${Math.floor(value/3600).toString().padStart(2,'0')}:${Math.floor(value%3600/60).toString().padStart(2,'0')}`;
+const distance=(value:number|null)=>value==null?'0.00 Km':`${Number(value).toFixed(2)} Km`;
 const statusLabel=(value:string)=>value.charAt(0)+value.slice(1).toLowerCase();
 
 const detailImage=(file:string)=><img className="summary-detail-icon" src={`/assets/Map/${file}`} alt="" aria-hidden="true"/>;

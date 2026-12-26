@@ -15,7 +15,7 @@ const fleetCte=`${userScopeCte}, fleet AS (
   SELECT v.id,v.vehicle_number,v.alias,v.vehicle_type,v.image_url,v.remark,v.mileage,v.odometer,v.overspeed_limit,v.owner_id,v.active,v.created_at,v.updated_at,v.coins,v.billing_start,v.billing_due,v.auto_renewal,v.door_configured,v.relay_configured,v.buzzer_configured,v.ignition_wiring,v.ac_power_plus,v.parking_alarm_on_ignition,v.gps_location,d.sim_info,client.role AS owner_role,CASE WHEN client.role='CLIENT' THEN client.name END AS client_name,CASE WHEN client.role='CLIENT' THEN client.email END AS client_email,CASE WHEN client.role='CLIENT' THEN client.username END AS client_username,
     admin.id AS admin_id,admin.name AS admin_name,admin.email AS admin_email,admin.username AS admin_username,
     d.id AS device_id,d.imei,d.protocol,d.model AS device_model,d.sim_number,d.sim_operator,d.sim_type,d.capabilities,d.relay_profile,CASE WHEN d.last_seen_at>=a.assigned_at THEN d.last_seen_at END AS last_seen_at,
-    CASE WHEN ds.updated_at>=a.assigned_at THEN ds.current_speed ELSE latest.speed END AS speed,latest.tracker_timestamp,latest.server_received_at,latest.address,CASE WHEN ds.state_since_at>=a.assigned_at THEN ds.state_since_at END AS status_since_at,
+    CASE WHEN ds.updated_at>=a.assigned_at THEN ds.current_speed ELSE latest.speed END AS speed,latest.tracker_timestamp,latest.server_received_at,COALESCE(latest.address,last_address.address) AS address,CASE WHEN ds.state_since_at>=a.assigned_at THEN ds.state_since_at END AS status_since_at,
     today.today_distance_km,today.today_running_seconds,
     CASE WHEN NOT v.active THEN 'INACTIVE' WHEN d.id IS NULL THEN 'NEW'
       WHEN d.last_seen_at IS NULL OR d.last_seen_at<a.assigned_at OR d.last_seen_at<now()-($2::int*interval '1 minute') THEN 'UNREACHABLE'
@@ -26,6 +26,7 @@ const fleetCte=`${userScopeCte}, fleet AS (
   LEFT JOIN vehicle_device_assignments a ON a.vehicle_id=v.id AND a.unassigned_at IS NULL
   LEFT JOIN devices d ON d.id=a.device_id LEFT JOIN device_status ds ON ds.device_id=d.id
   LEFT JOIN LATERAL(SELECT l.speed,l.tracker_timestamp,l.server_received_at,NULLIF(l.metadata->>'address','') AS address FROM locations l WHERE l.vehicle_id=v.id AND l.device_id=d.id AND l.server_received_at>=a.assigned_at ORDER BY l.server_received_at DESC LIMIT 1) latest ON true
+  LEFT JOIN LATERAL(SELECT NULLIF(l.metadata->>'address','') AS address FROM locations l WHERE l.vehicle_id=v.id AND l.device_id=d.id AND l.server_received_at>=a.assigned_at AND l.metadata ? 'address' ORDER BY l.tracker_timestamp DESC LIMIT 1) last_address ON true
   LEFT JOIN LATERAL (${dailyMetricsSql}) today ON true
 )`;
 

@@ -17,6 +17,21 @@ it.each(['DEEP-01','GPS-12345','9876543210'])('uses one lookup search box for %s
   fireEvent.change(screen.getByRole('textbox',{name:'Search devices'}),{target:{value:search}});
   await waitFor(()=>expect(mocks.get).toHaveBeenCalledWith('/web/device-lookup',{params:{search,page:1,pageSize:25}}));
 });
+it('packet health lists only IMEIs that have a vehicle; lookup still lists every device',async()=>{
+  const device=(id:string,imei:string,vehicle:string|null)=>({id,imei,sim_number:'7878787878',vehicle_number:vehicle,client_name:'sera singh',admin_name:'abhishek',packet_health:'on-time',seconds_since_last_packet:5,expected_packet_interval_seconds:10,last_seen_at:'2026-09-17T12:00:00Z'});
+  mocks.get.mockImplementation(async(path:string)=>path==='/account-summary'?{data:{data:{can_view_packet_health:true}}}:{data:{data:[device('a','350644270252068','HY12AY1010'),device('b','354778341976804',null),device('c','111111111111111','   ')],pagination:{page:1,pageSize:25,total:3}}});
+  show(true);
+  expect(await screen.findByText('350644270252068')).toBeVisible();
+  expect(screen.getByText('HY12AY1010')).toBeVisible();
+  expect(screen.queryByText('354778341976804')).not.toBeInTheDocument();expect(screen.queryByText('111111111111111')).not.toBeInTheDocument();
+  expect(screen.queryByText('Unassigned',{selector:'td'})).not.toBeInTheDocument();
+  cleanup();show(false);
+  expect(await screen.findByText('354778341976804')).toBeVisible();expect(screen.getByText('111111111111111')).toBeVisible();
+});
+it('packet health shows an empty state when no listed tracker has a vehicle',async()=>{
+  mocks.get.mockImplementation(async(path:string)=>path==='/account-summary'?{data:{data:{can_view_packet_health:true}}}:{data:{data:[{id:'x',imei:'354778341976804',sim_number:null,vehicle_number:null,packet_health:'silent',seconds_since_last_packet:null,expected_packet_interval_seconds:10,last_seen_at:null}],pagination:{page:1,pageSize:25,total:1}}});
+  show(true);expect(await screen.findByText('No devices with a vehicle')).toBeVisible();expect(screen.queryByText('354778341976804')).not.toBeInTheDocument();
+});
 it('does not request packet health when admin permission is disabled',async()=>{
   mocks.role='ADMIN';show(true);expect(await screen.findByText('Access unavailable')).toBeVisible();
   expect(mocks.get.mock.calls.some(call=>call[0]==='/web/packet-health')).toBe(false);
