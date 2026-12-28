@@ -1,5 +1,13 @@
 import {describe,expect,it} from 'vitest';
-import {DELAYED_GPS_SECONDS,gpsDataDelay} from './diagnostics.js';
+import {DELAYED_GPS_SECONDS,gpsDataDelay,gpsStatus} from './diagnostics.js';
+
+it('ages the last valid fix independently of packet arrival',()=>{
+ const now=new Date('2026-12-26T12:00:00Z');
+ expect(gpsStatus('2026-12-26T11:58:00Z',true,now)).toBe('Stale GPS');
+ expect(gpsStatus(now,true,now)).toBe('Fresh GPS');
+ expect(gpsStatus(now,false,now)).toBe('No GPS fix');
+ expect(gpsStatus(null,null,now)).toBe('No stored location');
+});
 
 describe('gpsDataDelay',()=>{
   it('is based on server time minus the GPS time of the same point',()=>{

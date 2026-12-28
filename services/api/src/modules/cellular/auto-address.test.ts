@@ -70,6 +70,12 @@ describe('auto fallback to the address where the vehicle last stopped',()=>{
     const [row]=await run([fix]);
     expect(row).toMatchObject({address:'Stop road',address_source:'last_known',address_label:'Last known location',address_at:'2026-10-14T04:00:00.000Z'});
   });
+  it('returns the stored address without using the old coordinates as the current position',async()=>{
+    mocks.query.mockResolvedValue({rows:[old()]});
+    const [row]=await run([{...noFix,id:'v'}]);
+    expect(row).toMatchObject({address:'Stop road',address_source:'last_known',latitude:null,longitude:null});
+    expect(mocks.query).toHaveBeenCalledTimes(1);
+  });
   it('still reads as last known when the newest packet has no fix',async()=>{
     mocks.query.mockResolvedValue({rows:[old()]});
     expect(await run([{...fix,current_gps_valid:false}])).toEqual([expect.objectContaining({address:'Stop road',address_source:'last_known',address_label:'Last known location'})]);

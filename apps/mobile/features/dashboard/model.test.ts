@@ -39,6 +39,6 @@ describe('real dashboard metrics',()=>{
     expect(liveCardExtras({...vehicle,state:'OFFLINE',status_checked_at:'2026-10-09T04:01:00Z',offline_at:'2026-10-09T03:55:00Z'},latest,undefined,now).since).toBe('5 min');
   });
   it('does not use lifetime odometer or pretend an unknown transition time is known',()=>{
-    expect(liveCardExtras(vehicle,undefined,undefined,now)).toMatchObject({distance:'Not available',maxSpeed:'Not available',since:'Not available'});
+    expect(liveCardExtras(vehicle,undefined,undefined,now)).toMatchObject({distance:'0.0 km',maxSpeed:'0 km/h',since:'Not available'});
   });
 });

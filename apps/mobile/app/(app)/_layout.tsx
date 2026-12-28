@@ -5,9 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuthStore } from '../../store/authStore';
 import { useRuntimeStore } from '../../store/runtimeStore';
 import { Loading } from '../../components/StateViews';
-import { ConnectionBanner } from '../../components/ConnectionBanner';
 import { FleetBottomTabs } from '../../components/fleet/BottomTabs';
-import { config } from '../../constants/config';
 import {ReportSheet} from '../../components/fleet/ReportSheet';
 export default function AppLayout() {
   const pathname = usePathname();
@@ -34,7 +32,6 @@ export default function AppLayout() {
   if (!session) return <Redirect href="/(auth)/login" />;
   if (ready !== session) return <Loading />;
   return <SafeAreaView style={{ flex: 1, backgroundColor: '#fff' }} edges={['top','left','right']}>
-    {!config.demoMode && pathname!=='/map' ? <ConnectionBanner /> : null}
     <Tabs
       initialRouteName="index"
       screenOptions={{ headerShown: false }}

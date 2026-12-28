@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { addressCaption, addressLine } from './addressLine';
+import { addressCaption, addressLine, vehicleAddress } from './addressLine';
+
+it('shows the saved street address even when a live update has no address', () => {
+  const saved = { address: 'Rohtak road', server_received_at: '2026-10-14T05:00:00Z' };
+  expect(vehicleAddress(saved, { address: null, server_received_at: '2026-10-14T05:01:00Z' })).toBe(saved);
+});
 describe('addressLine', () => {
   it('is always the plain street address, whatever the source', () => {
     expect(addressLine({ address: 'Rohtak road' })).toBe('Rohtak road');

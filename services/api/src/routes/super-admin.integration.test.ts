@@ -84,7 +84,12 @@ it('packet health reports the newest GPS point and how late it was when it arriv
   const rows=(await request(app).get('/api/v1/web/packet-health').set(auth()).expect(200)).body.data as {id:string;last_gps_at:string;gps_data_delay_seconds:number|null;gps_data_delayed:boolean}[];
   const late=rows.find(row=>row.id===device)!;
   expect(new Date(late.last_gps_at).toISOString()).toBe('2026-12-26T10:21:29.000Z');
-  expect(late).toMatchObject({gps_data_delay_seconds:7384,gps_data_delayed:true});
+  expect(late).toMatchObject({gps_data_delay_seconds:7384,gps_data_delayed:true,fix_valid:true});
+  await state.db!.query("INSERT INTO locations(vehicle_id,device_id,tracker_timestamp,server_received_at,latitude,longitude,gps_valid,protocol) VALUES($1,$2,'2026-12-26T10:00Z','2026-12-26T12:30Z',29,75,true,'GT06'),($1,$2,'2026-12-26T12:31Z','2026-12-26T12:31Z',0,0,false,'GT06')",[vehicle,device]);
+  const latest=await request(app).get(`/api/v1/vehicles/${vehicle}/latest-location`).set(auth()).expect(200);
+  expect(latest.body.data).toMatchObject({latitude:28,longitude:76});
+  const health=await request(app).get('/api/v1/web/packet-health').set(auth()).expect(200);
+  expect(health.body.data.find((row:{id:string})=>row.id===device)).toMatchObject({gps_status:'No GPS fix',last_gps_at:late.last_gps_at,fix_valid:false});
   // a device that has never sent a GPS point has no delay figure and is not flagged
   const none=rows.find(row=>row.id===otherDevice)!;
   await state.db!.query("DELETE FROM locations WHERE device_id=$1",[otherDevice]);

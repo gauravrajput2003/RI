@@ -67,31 +67,31 @@ async function previousAddresses(rows:Point[]):Promise<Map<string,Previous>> {
     const result=await query<Previous>(`SELECT v.id AS vehicle_id,l.address,l.attribution,l.latitude,l.longitude,l.at
       FROM unnest($1::uuid[]) AS v(id) CROSS JOIN LATERAL (
         SELECT metadata->>'address' AS address,metadata->>'address_attribution' AS attribution,latitude,longitude,COALESCE(tracker_timestamp,server_received_at) AS at
-        FROM locations WHERE vehicle_id=v.id AND metadata ? 'address' AND server_received_at>now()-interval '30 days'
-        ORDER BY tracker_timestamp DESC LIMIT 1) l`,[ids]);
+        FROM locations WHERE vehicle_id=v.id AND metadata ? 'address'
+          AND NULLIF(btrim(metadata->>'address'),'') IS NOT NULL
+        ORDER BY server_received_at DESC,id DESC LIMIT 1) l`,[ids]);
     return new Map(result.rows.filter(row=>row.address?.trim()).map(row=>[String(row.vehicle_id),row]));
   } catch {logger.warn('Previous address lookup unavailable');return new Map();}
 }
 
 /** ADDRESS_SOURCE=auto. Order: (1) latest valid GPS fix, (2) last known valid fix when the newest packet has no
- * fix, (3) cell tower only if the vehicle never had a valid fix, (4) unavailable. If the current coordinate has no
+ * fix, (3) saved vehicle address, (4) cell tower if there's no valid fix or saved address. If the current coordinate has no
  * address yet (new 4-decimal key, lookup pending), the vehicle's last stored address is used instead: the same stop
  * within 150 m is shown as the normal address, anything farther as "Last known location". Display-only:
  * coordinates, distance, trips and geofences are never derived from a tower or an old address. */
 async function autoAddresses<T extends Point>(rows:T[]):Promise<T[]> {
   // GPS reverse-geocode (cache read; provider lookups are queued in the background, per-vehicle throttled).
   const gps=await enrichAddresses(rows);
-  const noFix=gps.filter(row=>!hasValidFix(row));
+  const previous=await previousAddresses(gps.filter(row=>!hasAddress(row)||!hasValidFix(row)));
+  const noFix=gps.filter(row=>!hasValidFix(row)&&!previous.has(String(row.vehicle_id??row.id??'')));
   const cells=noFix.length?await resolveCells(noFix,true):[];
-  const pending=gps.filter(row=>hasValidFix(row)&&!hasAddress(row));
-  const previous=pending.length?await previousAddresses(pending):new Map<string,Previous>();
   let next=0;
   return gps.map(row=>{
+    const old=previous.get(String(row.vehicle_id??row.id??''));
     if(hasValidFix(row)){
       const fixAt=iso(row.tracker_timestamp??row.server_received_at);
       let shown:Point=row,far=false,farAt:string|null=null;
-      const old=hasAddress(row)?undefined:previous.get(String(row.vehicle_id??row.id??''));
-      if(old){
+      if(old&&!hasAddress(row)){
         shown={...row,address:old.address,address_attribution:old.attribution};
         const sameStop=typeof old.latitude==='number'&&typeof old.longitude==='number'&&metres(row.latitude as number,row.longitude as number,old.latitude,old.longitude)<=150;
         if(!sameStop){far=true;farAt=iso(old.at);}
@@ -100,6 +100,7 @@ async function autoAddresses<T extends Point>(rows:T[]):Promise<T[]> {
       if(row.current_gps_valid===false||far)return {...shown,address_source:'last_known',address_label:'Last known location',address_at:far?farAt:fixAt,gps_address:row.address??null} as unknown as T;
       return {...shown,address_source:'gps',address_label:null,address_at:null,gps_address:row.address??null} as unknown as T;
     }
+    if(old)return {...row,address:old.address,address_attribution:old.attribution,address_source:'last_known',address_label:'Last known location',address_at:iso(old.at),gps_address:null} as T;
     const view=cells[next++];
     if(view.status==='resolved'&&view.hit)
       return {...row,address:view.hit.address,address_attribution:view.hit.attribution,address_source:'cell',address_label:'Approx. (cell tower)',address_at:iso(view.observed),accuracy_m:view.hit.accuracy_m,gps_address:null} as T;

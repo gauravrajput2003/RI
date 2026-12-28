@@ -7,22 +7,24 @@ import { MetricIcon, type MetricIconKind } from './MetricIcon';
 import { stateForVehicle, currentSpeedForVehicle, terminalIndicators } from '../../features/vehicles/status';
 import { statusLabel } from '../../utils/format';
 import { VehicleIcon } from './VehicleIcon';
-import { addressCaption, addressLine } from '../../features/vehicles/addressLine';
+import { addressCaption, addressLine, vehicleAddress } from '../../features/vehicles/addressLine';
 function Metric({ label, value, icon }: { label: string; value: string; icon: MetricIconKind }) {
   return <View style={styles.metric}><View style={styles.metricIcon}><MetricIcon kind={icon} /></View><View style={styles.metricText}><Text style={styles.metricLabel}>{label}</Text><Text style={styles.metricValue}>{value}</Text></View></View>;
 }
-export const BikeCard = memo(function BikeCard({ vehicle, live, extra, onPress }: { vehicle: Vehicle; live?: Location; extra?: CardExtras; onPress(): void }) {
+export const BikeCard = memo(function BikeCard({ vehicle, live, lastSaved, extra, onPress }: { vehicle: Vehicle; live?: Location; lastSaved?: Location | null; extra?: CardExtras; onPress(): void }) {
   const state=stateForVehicle(vehicle,live)??'UNKNOWN';
   const currentSpeed=currentSpeedForVehicle(vehicle,live);
   const indicators=terminalIndicators(vehicle,live);
+  const address = vehicleAddress(lastSaved, live);
+  const caption = addressCaption(address);
   return <Pressable accessibilityRole="button" accessibilityLabel={'Open actions for ' + vehicle.vehicle_number} onPress={onPress} style={styles.card}>
     <View style={styles.top}>
       <View style={styles.identity}><VehicleIcon type={vehicle.vehicle_type??extra?.visual} state={state} size={45}/><Text style={styles.number}>{vehicle.vehicle_number}</Text><Text numberOfLines={2} style={styles.alias}>({vehicle.alias ?? 'Vehicle'})</Text><Text style={styles.alias}>{statusLabel(state)}</Text>{vehicle.parking_enabled?<Text style={{fontSize:11,color:'#16834a',fontWeight:'600'}}>Parking ON</Text>:null}</View>
       <View style={styles.metrics}>
-        <Metric label="KM" value={extra?.distance ?? '—'} icon="distance" />
+        <Metric label="KM" value={extra?.distance ?? '0.0 km'} icon="distance" />
         <Metric label="Fuel" value={extra?.fuel ?? '—'} icon="fuel" />
         <Metric label="Speed" value={currentSpeed == null ? '—' : String(Math.round(currentSpeed))} icon="speed" />
-        <Metric label="Max Speed" value={extra?.maxSpeed ?? '—'} icon="maxSpeed" />
+        <Metric label="Max Speed" value={extra?.maxSpeed ?? '0 km/h'} icon="maxSpeed" />
         <Metric label="Since" value={extra?.since ?? '—'} icon="since" />
         <Metric label="Last Sync" value={extra?.lastSync ?? (live ? new Date(live.server_received_at).toLocaleString() : '—')} icon="lastSync" />
       </View>
@@ -34,8 +36,8 @@ export const BikeCard = memo(function BikeCard({ vehicle, live, extra, onPress }
       <MaterialCommunityIcons name="battery" size={28} style={{ transform: [{ rotate: '90deg' }] }} color={indicators.battery} />
       <MaterialCommunityIcons name={indicators.signal.name} size={24} color={indicators.signal.color} />
     </View>
-    <View style={styles.address}><MaterialCommunityIcons name="sign-direction" size={25} color="#432568" /><View style={styles.addressBody}><Text style={styles.addressText}>{addressLine(live) ?? (live?.address_source ? null : extra?.address) ?? 'Address unavailable'}</Text>{addressCaption(live) ? <Text style={styles.addressCaption}>{addressCaption(live)}</Text> : null}</View></View>
-    {live?.address_attribution ? <Text style={[styles.addressText,{paddingHorizontal:12,paddingBottom:8,fontSize:10}]}>{live.address_attribution.includes('OpenCellID')&&<><Text onPress={()=>void Linking.openURL('https://opencellid.org/').catch(()=>{})}>OpenCellID</Text> · <Text onPress={()=>void Linking.openURL('https://creativecommons.org/licenses/by-sa/4.0/').catch(()=>{})}>CC BY-SA 4.0</Text> · </>}<Text onPress={()=>void Linking.openURL('https://www.geoapify.com/').catch(()=>{})}>Geoapify</Text> · <Text onPress={()=>void Linking.openURL('https://www.openstreetmap.org/copyright').catch(()=>{})}>© OpenStreetMap contributors</Text></Text> : null}
+    <View style={styles.address}><MaterialCommunityIcons name="sign-direction" size={25} color="#432568" /><View style={styles.addressBody}><Text style={styles.addressText}>{addressLine(address) ?? extra?.address ?? 'Address unavailable'}</Text>{caption ? <Text style={styles.addressCaption}>{caption}</Text> : null}</View></View>
+    {address?.address_attribution ? <Text style={[styles.addressText,{paddingHorizontal:12,paddingBottom:8,fontSize:10}]}>{address.address_attribution.includes('OpenCellID')&&<><Text onPress={()=>void Linking.openURL('https://opencellid.org/').catch(()=>{})}>OpenCellID</Text> · <Text onPress={()=>void Linking.openURL('https://creativecommons.org/licenses/by-sa/4.0/').catch(()=>{})}>CC BY-SA 4.0</Text> · </>}<Text onPress={()=>void Linking.openURL('https://www.geoapify.com/').catch(()=>{})}>Geoapify</Text> · <Text onPress={()=>void Linking.openURL('https://www.openstreetmap.org/copyright').catch(()=>{})}>© OpenStreetMap contributors</Text></Text> : null}
   </Pressable>;
 });
 const styles = StyleSheet.create({

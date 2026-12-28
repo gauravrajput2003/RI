@@ -1,5 +1,5 @@
 import {dailyMetricsSql} from '../vehicles/daily-metrics.js';
-import {usableLocationOrder} from '../vehicles/activity.js';
+import {usableLocationOrder,usablePosition} from '../vehicles/activity.js';
 import {query} from '../../db/pool.js';
 import {displayedAddresses} from '../cellular/service.js';
 import {env} from '../../config/env.js';
@@ -38,7 +38,9 @@ const fleetCte=`${userScopeCte}, fleet AS (
   ) d ON true
   LEFT JOIN device_status ds ON ds.device_id=d.id
   LEFT JOIN LATERAL (
-    SELECT l.tracker_timestamp,l.server_received_at,l.latitude,l.longitude,l.course,l.speed,l.ignition,l.gps_valid,l.position,
+    SELECT CASE WHEN ${usablePosition} THEN l.tracker_timestamp END AS tracker_timestamp,l.server_received_at,
+      CASE WHEN ${usablePosition} THEN l.latitude END AS latitude,CASE WHEN ${usablePosition} THEN l.longitude END AS longitude,
+      l.course,l.speed,l.ignition,l.gps_valid,CASE WHEN ${usablePosition} THEN l.position END AS position,
       COALESCE(l.tracker_timestamp,l.server_received_at) AS observed_at,NULLIF(l.metadata->>'address','') AS address,l.metadata->>'address_attribution' AS address_attribution
     FROM locations l WHERE l.vehicle_id=v.id AND l.device_id=d.id AND l.server_received_at>=d.current_assigned_at
     ORDER BY ${usableLocationOrder} LIMIT 1

@@ -5,7 +5,7 @@ import {SvgXml} from 'react-native-svg';
 import type {LiveMapData} from '../../../../packages/shared-types/src/live-map';
 import {STATUS_COLORS,type IconStatus} from '../../utils/vehicleIcons';
 import {ReportDots} from '../../components/fleet/BottomTabs';
-const km=(value?:number|null)=>value==null?'—':`${Number(value.toFixed(2))} Km`;
+const km=(value?:number|null)=>`${Number((value??0).toFixed(2))} Km`;
 const duration=(value?:number|null)=>value==null?'—':`${Math.floor(value/3600).toString().padStart(2,'0')}:${Math.floor(value%3600/60).toString().padStart(2,'0')}`;
 function SpeedGauge({speed,status}:{speed:number|null;status:IconStatus}){
  const color=STATUS_COLORS[status].main,angle=Math.PI-(Math.min(Math.max(speed??0,0),120)/120)*Math.PI;
@@ -30,7 +30,7 @@ export function LiveMapPanel({data,address,attribution,speed,status,compact,expa
  <Pair compact={compact} left="Today Km" right="From Last Stop" a={km(data?.todayKm)} b={km(data?.fromLastStopKm)} color="#9373bf" icon="map-marker-path"/>
  <Pair compact={compact} left="Today Running" right="From Last Stop" a={duration(data?.todayRunningSeconds)} b={duration(data?.fromLastStopSeconds)} color="#29c477" icon="clock-fast"/>
  <Pair compact={compact} left="Today Idle" right="Today Stop" a={duration(data?.todayIdleSeconds)} b={duration(data?.todayStoppedSeconds)} color="#f00000" icon="clock-alert"/>
- <Pair compact={compact} left="Avg Speed" right="Max Speed" a={data?.avgSpeed==null?'—':`${Number(data.avgSpeed.toFixed(1))} km/h`} b={data?.maxSpeed==null?'—':`${Number(data.maxSpeed.toFixed(1))} km/h`} color="#bb3ab4" icon="speedometer"/>
+ <Pair compact={compact} left="Avg Speed" right="Max Speed" a={data?.avgSpeed==null?'—':`${Number(data.avgSpeed.toFixed(1))} km/h`} b={`${Number((data?.maxSpeed??0).toFixed(1))} km/h`} color="#bb3ab4" icon="speedometer"/>
  <View style={styles.actions}><Pressable accessibilityRole="button" accessibilityLabel="Play Back" onPress={onPlayback} style={styles.action}><Feather name="play" size={21} color="#27b65e"/><Text style={styles.actionText}>Play Back</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Share live vehicle" disabled={!canShare} onPress={onShare} style={[styles.action,!canShare&&{opacity:.4}]}><ReportDots/><Text style={styles.actionText}>Share</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Notification" disabled={!canNotify} onPress={onNotification} style={[styles.action,!canNotify&&{opacity:.4}]}><MaterialCommunityIcons name="bell-badge-outline" size={23} color="#0f8a96"/><Text style={styles.actionText}>Notification</Text></Pressable></View>
  </>;
  return <View testID="live-map-panel" style={styles.panel}><View testID="live-map-panel-drag" {...drag.panHandlers}><Pressable accessibilityRole="button" accessibilityLabel={expanded?'Collapse live map details':'Expand live map details'} accessibilityHint="Swipe up to show all metrics, or swipe down to show only the address and first row." accessibilityState={{expanded}} onPress={()=>onExpandedChange(!expanded)}><View style={styles.handle}/><View style={styles.address}><MaterialCommunityIcons name="map-marker" size={23} color="#fa5a21"/><Text numberOfLines={2} maxFontSizeMultiplier={1.2} style={styles.addressText}>{address||'Address unavailable'}</Text></View>{attribution?<Text numberOfLines={1} style={styles.attribution}>{attribution}</Text>:null}

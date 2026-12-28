@@ -84,7 +84,7 @@ it('shows 0 for missing numeric telemetry and hides a popup when its GPS becomes
  const {container,rerender}=render(<Fleet vehicles={[{...vehicle,speed:null,today_distance_km:null,status_since_at:null,server_received_at:null,address:null}]}/>);
  fireEvent.click(container.querySelector('.leaflet-marker-icon')!);
  let popup=screen.getByRole('article');
- expect(within(popup).getAllByText('Unavailable')).toHaveLength(2);expect(within(popup).getByText('Address unavailable')).toBeTruthy();
+ expect(within(popup).getAllByText('Unavailable')).toHaveLength(2);expect(within(popup).getByText('Last known location · 28.86800, 76.59420')).toBeTruthy();
  expect(within(popup).getByText('0.0 km')).toBeInTheDocument();expect(within(popup).getByText('0 km/h')).toBeInTheDocument();
  rerender(<Fleet vehicles={[{...vehicle,today_distance_km:0}]}/>);
  popup=screen.getByRole('article');

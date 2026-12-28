@@ -41,7 +41,7 @@ export function attachTrackerSocket(socket:Socket,deps:Dependencies){
    let acknowledged=Boolean(fastAck);
    if(fastAck){const ackLatencyMs=performance.now()-ackStart;logger.info({...fields(),hex:fastAck.toString('hex'),packetType:frame[gt06ProtocolOffset(frame)],ackLatencyMs,receivedToAckMs:Date.now()-+receivedAt},'tracker control ACK sent');if(ackLatencyMs>1000||Date.now()-+receivedAt>1000)logger.warn({...fields(),ackLatencyMs},'tracker ACK latency above 1 second');}
    pending=pending.then(async()=>{
-    if(socket.destroyed)return;
+    // Persist complete frames even when the peer disconnects while they are queued.
     try{
      if(await commands.receive(connection.context.connectionId,frame))return;
      let adapter=connection.context.protocol?registry.get(connection.context.protocol):registry.identify(frame);
@@ -67,7 +67,7 @@ export function attachTrackerSocket(socket:Socket,deps:Dependencies){
       connection.context={...connection.context,protocol:registered.protocol,deviceId:registered.id,identityType:registered.identityType,identityValue:registered.identityValue};
       // Registration lookup establishes the protocol; relay DB work cannot hold up login ACK.
       if(!acknowledged&&message.acknowledgement){writeAck(message.acknowledgement);acknowledged=true;}
-      await commands.bind(registered.id,connection.context.connectionId,registered.protocol,socket,registered.identityValue);
+      if(!socket.destroyed)await commands.bind(registered.id,connection.context.connectionId,registered.protocol,socket,registered.identityValue);
      }
      logger.info({...fields(),protocol:adapter.protocol,packetType:message.type,receivedAt:receivedAt.toISOString(),ignition:message.metadata?.ignition,gpsPositioned:message.metadata?.gpsPositioned},'tracker packet received');
      const controlAck=message.type==='login'||message.type==='heartbeat';
@@ -80,7 +80,7 @@ export function attachTrackerSocket(socket:Socket,deps:Dependencies){
       const saved=await deps.persist(message.location);
       if(saved){message.location.deviceId=saved.deviceId;message.location.vehicleId=saved.vehicleId;deps.telemetry.enqueue(message.location);
        logger.info({connectionId:connection.context.connectionId,deviceId:saved.deviceId,protocol:adapter.protocol,packetType:frame[3],packetSerial:frame.readUInt16BE(frame.length-6),gpsTime:message.location.trackerTimestamp?.toISOString()??null,gpsTimestampBytes:adapter.protocol==='GT06'?frame.subarray(4,10).toString('hex'):undefined,gpsTimestampCorrection:message.location.metadata.gpsTimestampCorrection,receivedAt:receivedAt.toISOString(),gpsAgeSeconds:message.location.trackerTimestamp?Math.round((+receivedAt-+message.location.trackerTimestamp)/1000):null,queuedMs:processingStartedAt-+receivedAt,persistMs:Date.now()-processingStartedAt},'location persisted');}
-     }else if(connection.context.identityValue){await deps.heartbeat(connection.context.identityValue,new Date(),message.metadata??{});if(relayInfo)await commands.heartbeat?.(connection.context.connectionId,frame,receivedAt);}
+     }else if(connection.context.identityValue){await deps.heartbeat(connection.context.identityValue,receivedAt,message.metadata??{});if(relayInfo)await commands.heartbeat?.(connection.context.connectionId,frame,receivedAt);}
      // Client PDF: no 0x12 position ACK. Alarm 0x16 ACK already went out before DB.
      if(!controlAck&&!acknowledged&&message.acknowledgement&&!(adapter.protocol==='GT06'&&[0x12,0x18,0x94].includes(frame[gt06ProtocolOffset(frame)])))writeAck(message.acknowledgement);
     }catch(error){logger.warn({err:error,...fields(),packetType:frame[gt06ProtocolOffset(frame)],hex:rawHex(frame)},'tracker frame rejected');}

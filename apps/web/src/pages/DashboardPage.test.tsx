@@ -19,13 +19,19 @@ describe('dashboard panel controls',()=>{beforeEach(()=>mocks.get.mockResolvedVa
 
 describe('dashboard real telemetry',()=>{it('never substitutes demo positions or addresses for missing GPS data',()=>{const missing={...vehicle,latitude:null,longitude:null,speed:null,address:null,today_distance_km:null};expect(withDashboardPreviewTelemetry([missing,vehicle])).toEqual([missing,vehicle])})});
 
+it('ignores older socket positions and positions from another tracker',()=>{
+ const latest={...vehicle,device_id:'current',tracker_timestamp:'2026-12-26T10:20:00Z'};
+ expect(mergeDashboardTelemetry(latest,{deviceId:'current',trackerTimestamp:'2026-12-26T10:19:00Z',latitude:29})).toBe(latest);
+ expect(mergeDashboardTelemetry(latest,{deviceId:'old',latitude:29})).toBe(latest);
+ expect(mergeDashboardTelemetry(latest,{deviceId:'current',trackerTimestamp:'2026-12-26T10:21:00Z',latitude:29})).toMatchObject({tracker_timestamp:'2026-12-26T10:21:00Z',latitude:29});
+});
 it('retains the last GPS address on invalid fixes while applying idle status',()=>{
  const previous={...vehicle,address:'Rohtak road',address_attribution:'Geoapify'};
  const next=mergeDashboardTelemetry(previous,{gps_valid:false,latitude:0,longitude:0,address:null,speed:0,fleet_status:'IDLE'});
  expect(next).toMatchObject({latitude:previous.latitude,longitude:previous.longitude,address:previous.address,tracker_timestamp:previous.tracker_timestamp,speed:0,fleet_status:'IDLE'});
  expect(mergeDashboardTelemetry(previous,{gpsValid:false,latitude:0,longitude:0,address:null}).address).toBe(previous.address);
- expect(mergeDashboardTelemetry(previous,{gps_valid:true,latitude:29,address:null}).address).toBeNull();
-  // a few metres of GPS drift (stopped vehicle) keeps the address; a real move clears it
+ expect(mergeDashboardTelemetry(previous,{gps_valid:true,latitude:29,address:null})).toMatchObject({address:'Rohtak road',address_label:'Last known location',address_at:previous.tracker_timestamp});
+  // A few metres of GPS drift keeps the current street address.
   expect(mergeDashboardTelemetry(previous,{gps_valid:true,latitude:previous.latitude!+0.0002,longitude:previous.longitude!+0.0002}).address).toBe('Rohtak road');
 });
 

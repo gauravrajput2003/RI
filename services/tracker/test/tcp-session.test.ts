@@ -29,6 +29,21 @@ it('echoes exact login/heartbeat serial+CRC and ACKs while relay binding or loca
   await until(()=>logs.some(row=>(row[0] as {hex?:string}).hex===unknown.toString('hex')&&row[1]==='tracker frame rejected'));
  }finally{releaseBind();releasePersist();client.destroy();peer?.destroy();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });
+it('drains a received location after peer reset while login is waiting',async()=>{
+ let resume!:()=>void;
+ const wait=new Promise<void>(resolve=>{resume=resolve;});
+ const bind=vi.fn(()=>wait),persist=vi.fn(async()=>null),unbind=vi.fn(async()=>{});
+ const server=net.createServer(socket=>attachTrackerSocket(socket,{registry:protocolRegistry,framing:framingRegistry,resolver:{find:async()=>({id:'device',protocol:'GT06',identityType:'IMEI',identityValue:'864943046906604'})},commands:{bind,receive:async()=>false,unbind},logger:{info:vi.fn(),warn:vi.fn()},timeoutMs:30000,persist,heartbeat:async()=>{},telemetry:{enqueue:()=>{}}}));
+ await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const client=net.connect((server.address() as net.AddressInfo).port,'127.0.0.1');
+ try{
+  client.write(Buffer.concat([fixture('login'),fixture('location')]));
+  await until(()=>bind.mock.calls.length===1);
+  client.resetAndDestroy();await until(()=>unbind.mock.calls.length===1);
+  resume();await until(()=>persist.mock.calls.length===1);
+  expect(persist).toHaveBeenCalledWith(expect.objectContaining({imei:'864943046906604'}));
+ }finally{resume();client.destroy();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
 it('logs an explicit idle-timeout close reason and cleans up the same socket',async()=>{
  const logs:unknown[][]=[],log=vi.fn((...args:unknown[])=>{logs.push(args);}),unbind=vi.fn(async()=>{});
  const server=net.createServer(socket=>attachTrackerSocket(socket,{registry:protocolRegistry,framing:framingRegistry,resolver:{find:async()=>null},commands:{bind:async()=>{},receive:async()=>false,unbind},logger:{info:log,warn:log} as unknown as Logger,timeoutMs:30,persist:async()=>null,heartbeat:async()=>{},telemetry:{enqueue:()=>{}}}));

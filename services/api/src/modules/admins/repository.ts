@@ -125,3 +125,18 @@ export async function deactivateAdmin(actorId:string,id:string){
   if(!result.rows[0])throw new AppError(404,'ADMIN_NOT_FOUND','Admin not found');
   return result.rows[0];
 }
+
+export async function deleteAdmin(actorId:string,id:string){
+  try{
+    const result=await query(`${adminScopeCte}
+      DELETE FROM users u USING admin_scope scope
+      WHERE u.id=$2 AND u.id=scope.id
+      RETURNING u.id`,[actorId,id]);
+    if(!result.rows[0])throw new AppError(404,'ADMIN_NOT_FOUND','Admin not found');
+  }catch(error){
+    if(error&&typeof error==='object'&&'code'in error&&(error as {code:string}).code==='23503'){
+      throw new AppError(409,'ADMIN_HAS_DEPENDENCIES','This admin has linked records. Transfer or remove those records before deleting the admin.');
+    }
+    throw error;
+  }
+}

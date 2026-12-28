@@ -7,7 +7,7 @@ import {DataTable,type Column} from '../components/ui/DataTable';
 import {StatePanel} from '../components/ui/StatePanel';
 import {dateTime,delayText} from '../lib/format';
 
-type Device={id:string;imei:string;sim_number:string|null;vehicle_number:string|null;client_name:string|null;client_username:string|null;client_email:string|null;admin_name:string|null;admin_username:string|null;admin_email:string|null;last_seen_at:string|null;last_gps_at?:string|null;gps_data_delay_seconds?:number|null;gps_data_delayed?:boolean;packet_health:string;seconds_since_last_packet:number|null;expected_packet_interval_seconds:number};
+type Device={gps_status?:string;last_stored_location_at?:string|null;id:string;imei:string;sim_number:string|null;vehicle_number:string|null;client_name:string|null;client_username:string|null;client_email:string|null;admin_name:string|null;admin_username:string|null;admin_email:string|null;last_seen_at:string|null;last_gps_at?:string|null;gps_data_delay_seconds?:number|null;gps_data_delayed?:boolean;packet_health:string;seconds_since_last_packet:number|null;expected_packet_interval_seconds:number};
 export function DeviceDiagnosticsPage({health=false}:{health?:boolean}){
   const role=claims()?.role,[search,setSearch]=useState(''),[page,setPage]=useState(1),deferred=useDeferredValue(search);
   const account=useQuery({queryKey:['account-summary',claims()?.id],enabled:health&&role==='ADMIN',queryFn:async()=>(await api.get<Envelope<AccountSummary>>('/account-summary')).data.data,refetchInterval:10000});
@@ -30,7 +30,9 @@ export function DeviceDiagnosticsPage({health=false}:{health?:boolean}){
     {key:'gpsDelay',label:'GPS Data Delay',render:row=>row.gps_data_delay_seconds==null?'No GPS data yet':row.gps_data_delayed?<strong style={{color:'#b42318'}}>Delayed {delayText(row.gps_data_delay_seconds)}</strong>:'On time'},
     {key:'age',label:'Seconds Since Packet',render:row=>row.seconds_since_last_packet==null?'Never received':Math.floor(row.seconds_since_last_packet)},
     {key:'cadence',label:'Expected Interval (seconds)',render:row=>row.expected_packet_interval_seconds},
-    {key:'health',label:'Packet Health',render:row=>row.packet_health},
+    {key:'stored',label:'Last stored location',render:row=>row.last_stored_location_at?dateTime(row.last_stored_location_at):'None recorded'},
+    {key:'fix',label:'GPS status',render:row=>row.gps_status??'Unknown'},
+    {key:'health',label:'Transmission status',render:row=>row.packet_health},
   );
   // Packet Health lists only trackers that belong to a vehicle. A retired IMEI (replaced on the vehicle) has no vehicle and is hidden here; GPS / SIM Lookup still shows every device.
   const rows=(query.data?.data??[]).filter(row=>!health||Boolean(row.vehicle_number?.trim())),total=query.data?.pagination?.total??0;

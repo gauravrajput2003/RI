@@ -33,12 +33,26 @@ const km=(value:number|null)=>value==null?'0.0 km':`${Number(value).toFixed(1)} 
 // Live dashboards must never substitute invented coordinates or addresses.
 export function withDashboardPreviewTelemetry(vehicles:FleetVehicle[]):FleetVehicle[]{return vehicles;}
 
-// A few metres of GPS drift keeps the same street address. Only a real move (over ~150 m) clears it until the server returns the new one.
+// A move beyond GPS drift keeps the saved address with its original timestamp.
 const movedFar=(from:FleetVehicle,to:Partial<FleetVehicle>)=>distanceKm({latitude:from.latitude,longitude:from.longitude},{latitude:to.latitude??from.latitude,longitude:to.longitude??from.longitude})>0.15;
-export function mergeDashboardTelemetry(vehicle:FleetVehicle,payload:Partial<FleetVehicle>&{gps_valid?:boolean;gpsValid?:boolean}):FleetVehicle {
- const valid=payload.gps_valid??payload.gpsValid;
- const usable=valid===false?Object.fromEntries(Object.entries(payload).filter(([key])=>!['latitude','longitude','tracker_timestamp','server_received_at',...(payload.address_source?[]:['address','address_attribution'])].includes(key))):payload;
- return {...vehicle,...usable,...(Object.hasOwn(payload,'current_speed')?{speed:payload.current_speed as number|null}:{}),...(valid!==false&&vehicle.address_source!=='cell'&&vehicle.address_source!=='unavailable'&&!payload.address&&movedFar(vehicle,payload)?{address:null,address_attribution:null}:{})};
+export function mergeDashboardTelemetry(vehicle:FleetVehicle,event:Partial<FleetVehicle>&{gps_valid?:boolean;gpsValid?:boolean;deviceId?:string;trackerTimestamp?:string|null;serverReceivedAt?:string}):FleetVehicle {
+ const payload={...event,...(event.deviceId?{device_id:event.deviceId}:{}),...(event.trackerTimestamp!==undefined?{tracker_timestamp:event.trackerTimestamp}:{}),...(event.serverReceivedAt?{server_received_at:event.serverReceivedAt}: {})};
+ if(payload.device_id && vehicle.device_id && payload.device_id!==vehicle.device_id)return vehicle;
+ if(payload.tracker_timestamp && vehicle.tracker_timestamp && Date.parse(payload.tracker_timestamp)<Date.parse(vehicle.tracker_timestamp))return vehicle;
+ const hasBadCoordinates=typeof payload.latitude==='number'&&typeof payload.longitude==='number'&&
+  (Math.abs(payload.latitude)>90||Math.abs(payload.longitude)>180||(payload.latitude===0&&payload.longitude===0));
+ const valid=hasBadCoordinates?false:payload.gps_valid??payload.gpsValid;
+ const usable=valid===false?Object.fromEntries(Object.entries(payload).filter(([key])=>!['latitude','longitude','tracker_timestamp','server_received_at','gps_valid',...(payload.address_source?[]:['address','address_attribution'])].includes(key))):payload;
+ const next={...vehicle,...usable,...(Object.hasOwn(payload,'current_speed')?{speed:payload.current_speed as number|null}:{})};
+ if(!payload.address?.trim()&&vehicle.address?.trim()&&vehicle.address_source!=='unavailable'){
+  const lastKnown=vehicle.address_source!=='cell'&&(valid===false||movedFar(vehicle,payload));
+  next.address=vehicle.address;
+  next.address_attribution=vehicle.address_attribution;
+  next.address_source=lastKnown?'last_known':vehicle.address_source;
+  next.address_label=lastKnown?'Last known location':vehicle.address_label;
+  next.address_at=lastKnown?(vehicle.address_at??vehicle.tracker_timestamp??vehicle.server_received_at):vehicle.address_at;
+ }
+ return next;
 }
 
 export function DashboardPage(){
@@ -81,7 +95,7 @@ export function DashboardPage(){
   vehicle:{key:'vehicle',label:'Vehicle',sortValue:row=>row.vehicle_number,render:row=><div className="vehicle-identity"><strong>{row.vehicle_number}</strong><span>{row.alias||row.device_id||row.vehicle_type||'Unlabelled vehicle'}</span></div>},
   client:{key:'client',label:'Client',sortValue:row=>row.client_name||row.client_username||row.owner_email,render:row=>row.client_name||row.client_username||row.owner_email},
   speed:{key:'speed',label:'Speed',sortValue:row=>row.speed,render:row=>speed(row.speed)},
-  gps:{key:'gps',label:'GPS',sortValue:row=>row.tracker_timestamp||row.server_received_at,render:row=><span>{dateTime(row.tracker_timestamp||row.server_received_at)}<DataDelayNote vehicle={row}/></span>},
+  gps:{key:'gps',label:'GPS',sortValue:row=>row.tracker_timestamp,render:row=><span>{dateTime(row.tracker_timestamp)}<DataDelayNote vehicle={row}/></span>},
   since:{key:'since',label:'Since',sortValue:row=>row.status_since_at,render:row=>dateTime(row.status_since_at)},
   todayKm:{key:'todayKm',label:'TodayKm',sortValue:row=>row.today_distance_km,render:row=>km(row.today_distance_km)},
   todayDuration:{key:'todayDuration',label:'TodayDu',sortValue:row=>row.today_running_seconds,render:row=>duration(row.today_running_seconds)},

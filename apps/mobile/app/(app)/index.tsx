@@ -27,7 +27,7 @@ const DashboardRow = memo(function DashboardRow({ vehicle, select }: { vehicle: 
   const latest = useLatestLocation(vehicle.id);
   const live = useLiveVehicleStore(state => state.byVehicleId[vehicle.id]);
   const open = useCallback(() => select(vehicle), [vehicle, select]);
-  return <BikeCard vehicle={vehicle} live={live} extra={config.demoMode ? demoCardExtras[vehicle.id] : liveCardExtras(vehicle, latest.data, live)} onPress={open} />;
+  return <BikeCard vehicle={vehicle} live={live} lastSaved={latest.data} extra={config.demoMode ? demoCardExtras[vehicle.id] : liveCardExtras(vehicle, latest.data, live)} onPress={open} />;
 });
 export default function Dashboard() {
   const cache=useQueryClient();

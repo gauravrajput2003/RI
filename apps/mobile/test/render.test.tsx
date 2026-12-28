@@ -54,7 +54,7 @@ describe('rendered mobile integration (native UI boundaries only mocked)', () =>
     const map = tree.root.findByType('MapView' as React.ElementType);
     expect(tree.root.findAllByType('Marker' as React.ElementType)).toHaveLength(1);
     expect(tree.root.findByType('Marker' as React.ElementType).props.iconSize).toEqual([28,56]);
-    for(const label of ['Today Km','Total Km','Address unavailable'])expect(JSON.stringify(tree.toJSON())).toContain(label);
+    for(const label of ['Today Km','Total Km','1.00000, 2.00000 · Last known location'])expect(JSON.stringify(tree.toJSON())).toContain(label);
     const detailLabels=['Today Running','Today Idle','Today Stop','Avg Speed','Max Speed','From Last Stop','Play Back','Share','Notification'];
     const expectCollapsed=()=>{for(const label of detailLabels)expect(JSON.stringify(tree.toJSON())).not.toContain(label);};
     expectCollapsed();
@@ -134,7 +134,7 @@ describe('rendered mobile integration (native UI boundaries only mocked)', () =>
     let tree!:ReactTestRenderer;
     await act(async()=>{tree=create(<LiveMap/>);});
     expect(tree.root.findAllByType('Marker' as React.ElementType)).toHaveLength(0);
-    expect(JSON.stringify(tree.toJSON())).toContain('No valid last-known GPS position');
+    expect(JSON.stringify(tree.toJSON())).toContain('No vehicle GPS');
     boundary.vehicles[1].vehicle_type=null;
     try{
       await act(async()=>useLiveVehicleStore.getState().upsert('b',point(20,30)));

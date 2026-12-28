@@ -3,6 +3,13 @@ import {resolveGpsTimestamp} from '../src/protocols/gt06/timestamp.js';
 import {readFileSync} from 'node:fs';
 import {Gt06Decoder} from '../src/protocols/gt06/decoder.js';
 
+import {parseDate} from '../src/protocols/gt06/parser.js';
+it('rejects impossible calendar fields without rolling them into a different day',()=>{
+ expect(parseDate(Buffer.from([26,2,29,0,0,0]))).toBeNull();
+ expect(parseDate(Buffer.from([26,12,26,24,0,0]))).toBeNull();
+ expect(parseDate(Buffer.from([24,2,29,0,0,0]))?.toISOString()).toBe('2024-02-29T00:00:00.000Z');
+});
+
 describe('GT06 GPS week rollover',()=>{
   it('uses the corrected event time during actual frame decoding',()=>{
     const frame=Buffer.from(readFileSync(new URL('./fixtures/gt06/location.hex',import.meta.url),'utf8').trim(),'hex');
