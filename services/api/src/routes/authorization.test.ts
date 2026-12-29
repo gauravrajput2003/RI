@@ -86,7 +86,7 @@ describe('resource authorization with both customers persisted', () => {
     await state.db!.query("UPDATE users SET role='SUPER_ADMIN' WHERE id=$1",[a]);
     await state.db!.query('UPDATE devices SET last_seen_at=now() WHERE id=$1',[da]);
     await state.db!.query("UPDATE device_status SET state='IDLE',current_ignition=true,current_speed=NULL,updated_at=now() WHERE device_id=$1",[da]);
-    await state.db!.query('UPDATE locations SET speed=22 WHERE id=$1',[la]);
+    await state.db!.query('UPDATE locations SET speed=22,server_received_at=now() WHERE id=$1',[la]);
     expect((await get(a,`/vehicles/${va}/latest-location`).expect(200)).body.data).toMatchObject({state:'IDLE',speed:null,current_speed:null});
     const fleet=await request(app).get('/api/v1/dashboard/vehicles').set('Authorization',`Bearer ${token(a,'SUPER_ADMIN')}`).expect(200);
     expect(fleet.body.data.find((row:{id:string})=>row.id===va)).toMatchObject({fleet_status:'IDLE',speed:null});
@@ -113,7 +113,7 @@ describe('resource authorization with both customers persisted', () => {
     await state.db!.query("UPDATE users SET role='SUPER_ADMIN' WHERE id=$1",[a]);
     await state.db!.query('UPDATE devices SET last_seen_at=now() WHERE id=$1',[da]);
     await state.db!.query("UPDATE device_status SET state='IDLE',current_ignition=true,current_speed=0,current_gps_valid=true,updated_at=now() WHERE device_id=$1",[da]);
-    await state.db!.query('UPDATE locations SET speed=0,ignition=NULL,gps_valid=true WHERE id=$1',[la]);
+    await state.db!.query('UPDATE locations SET speed=0,ignition=NULL,gps_valid=true,server_received_at=now() WHERE id=$1',[la]);
     expect((await get(a,`/vehicles/${va}/latest-location`).expect(200)).body.data).toMatchObject({state:'IDLE',ignition:true});
     const fleet=await request(app).get('/api/v1/dashboard/vehicles').set('Authorization',`Bearer ${token(a,'SUPER_ADMIN')}`).expect(200);
     expect(fleet.body.data.find((row:{id:string})=>row.id===va)).toMatchObject({fleet_status:'IDLE',ignition:true,speed:0});
@@ -128,7 +128,7 @@ describe('resource authorization with both customers persisted', () => {
     await state.db!.query("UPDATE users SET role='SUPER_ADMIN' WHERE id=$1",[a]);
     await state.db!.query('UPDATE devices SET last_seen_at=now() WHERE id=$1',[da]);
     await state.db!.query("UPDATE device_status SET state='IDLE',current_ignition=true,current_speed=0,updated_at=now() WHERE device_id=$1",[da]);
-    await state.db!.query(`UPDATE locations SET metadata='{"address":"Rohtak road"}' WHERE id=$1`,[la]);
+    await state.db!.query(`UPDATE locations SET metadata='{"address":"Rohtak road"}',server_received_at=now() WHERE id=$1`,[la]);
     await state.db!.query("INSERT INTO locations(device_id,vehicle_id,server_received_at,latitude,longitude,gps_valid,speed,protocol) VALUES($1,$2,now(),0,0,false,0,'GT06')",[da,va]);
     expect((await get(a,`/vehicles/${va}/latest-location`).expect(200)).body.data).toMatchObject({latitude:20,longitude:10,address:'Rohtak road',state:'IDLE',ignition:true});
     const fleet=await request(app).get('/api/v1/dashboard/vehicles').set('Authorization',`Bearer ${token(a,'SUPER_ADMIN')}`).expect(200);
@@ -182,6 +182,7 @@ describe('resource authorization with both customers persisted', () => {
     const now=new Date('2026-08-01T00:00:00Z');vi.setSystemTime(now);
     try {
       await state.db!.query('UPDATE devices SET last_seen_at=$1 WHERE id=$2',[now,da]);
+      await state.db!.query('UPDATE locations SET server_received_at=$1 WHERE id=$2',[now,la]);
       await state.db!.query("UPDATE device_status SET state='MOVING' WHERE device_id=$1",[da]);
       const before=(await state.db!.query('SELECT * FROM locations WHERE device_id=$1',[da])).rows;
       const check=async(expected:string)=>{
@@ -195,10 +196,12 @@ describe('resource authorization with both customers persisted', () => {
       expect((await get(b,'/vehicles')).body.data[0].state).toBe('OFFLINE');
       expect((await state.db!.query('SELECT state FROM device_status WHERE device_id=$1',[da])).rows[0]).toEqual({state:'MOVING'});
       expect((await state.db!.query('SELECT * FROM locations WHERE device_id=$1',[da])).rows).toEqual(before);
-      // A fresh heartbeat (last-seen only) restores availability without inserting history.
+      // A fresh heartbeat records connectivity. Only valid GPS restores availability.
       await state.db!.query('UPDATE devices SET last_seen_at=$1 WHERE id=$2',[new Date(),da]);
-      expect((await get(a,`/vehicles/${va}/latest-location`)).body.data.state).toBe('MOVING');
+      expect((await get(a,`/vehicles/${va}/latest-location`)).body.data.state).toBe('OFFLINE');
       expect((await state.db!.query('SELECT * FROM locations WHERE device_id=$1',[da])).rows).toEqual(before);
+      await state.db!.query("INSERT INTO locations(device_id,vehicle_id,tracker_timestamp,server_received_at,latitude,longitude,gps_valid,protocol) VALUES($1,$2,$3,$3,20,10,true,'TEST')",[da,va,new Date()]);
+      expect((await get(a,`/vehicles/${va}/latest-location`)).body.data.state).toBe('MOVING');
     } finally { vi.useRealTimers(); }
   });
   it.each([

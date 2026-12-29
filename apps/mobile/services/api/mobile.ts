@@ -4,12 +4,19 @@ import { config } from '../../constants/config';
 import { useAuthStore } from '../../store/authStore';
 import { useRuntimeStore } from '../../store/runtimeStore';
 import type { MobileAccount } from '../../features/account/capabilities';
+export const mobileAccountKey = (session: string | null) => ['mobile-account', session] as const;
 export const useAccount = () => {
   const session = useAuthStore(state => state.sessionKey);
-  return useQuery({ queryKey: ['mobile-account', session], enabled: Boolean(session) && !config.demoMode,
+  return useQuery({ queryKey: mobileAccountKey(session), enabled: Boolean(session) && !config.demoMode,
     queryFn: async ({ signal }) => (await api.get<{data: MobileAccount}>('/mobile/session', { signal })).data.data,
     staleTime: 30_000, refetchInterval: 60_000 });
 };
+export type ProfileFields = { name: string; email: string; mobile: string; address: string };
+export async function saveOwnProfile(profile: ProfileFields) {
+  requireOnline();
+  const result = await api.patch<{data: Pick<MobileAccount, 'name' | 'email' | 'mobile' | 'address'>}>('/mobile/profile', profile);
+  return result.data.data;
+}
 export function requireOnline() {
   if (useRuntimeStore.getState().online === false) throw new Error('You are offline. Connect to the internet and try again.');
   if (config.demoMode) throw new Error('This action requires a live account.');

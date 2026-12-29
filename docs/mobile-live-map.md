@@ -1,10 +1,10 @@
 # Mobile Live Map implementation and verification
 
-The Live Map now renders the selected registration, actual GPS observation time, status, independent map controls, and the complete reference-style bottom panel. Existing Leaflet/WebView/OpenStreetMap infrastructure, top-view vehicle SVGs, socket lifecycle, selected-vehicle store, sharing sheet, playback and notification routes are retained. No dependencies, migrations, protocol changes, ingestion changes, commits or pushes were added.
+The Live Map shows the selected registration, GPS observation time, vehicle status, map controls, and statistics. It uses the existing Leaflet map and socket updates. Migration `039_tracker_ignition_observation.sql` adds verified ignition observations for Live Map statistics and relay safety checks.
 
 ## Layout
 
-The old screen had only a generic count/follow panel; the requested metric panel was absent. `LiveMapPanel.tsx` supplies address, themed speed gauge, Today/Total Km, four paired metric rows and all three bottom actions. The panel starts collapsed each time Live Map gains focus: only the address and first row (speed gauge, Today Km and Total Km) are visible. Swipe up on that summary to reveal all metric rows and actions; swipe down to collapse. Tapping the summary also toggles it for accessibility. Horizontal map gestures are not captured by the summary.
+`LiveMapPanel.tsx` shows the address, speed gauge, Today/Total Km, and four paired metric rows. The panel starts collapsed each time Live Map gains focus. Swipe up or tap the summary to show the remaining metrics. Playback, available relay controls, Share, and Notification stay accessible in the fixed bottom bar.
 
 The panel overlays the map and is measured at runtime. On normal phone sizes it is an intrinsic-height view, **not a vertically scrolling container**. This avoids the unbounded-scroll/overflow problem. Under 600 logical pixels of available content height, rows become compact. Under 490 logical pixels, only the expanded details become height-bounded and scrollable; the address and first row remain available for the collapse gesture. Lower rows are not silently clipped. Bottom safe-area insets keep actions above the system navigation area. Text scaling is bounded for the compact gauge/address to preserve layout.
 
@@ -14,7 +14,7 @@ The measured panel height is sent to Leaflet as camera padding, so recentering p
 
 ## Status and freshness
 
-Backend `deviceActivity` already uses `NO_SIGNAL_TIMEOUT_MINUTES` (30 by default) and returns OFFLINE at or beyond that last-communication deadline, including heartbeats. No conflicting frontend offline timer was added. Existing shared runtime refreshes the fleet every 30 seconds while online; the newest server `status_checked_at` wins between vehicle and socket/API observations.
+Backend `deviceActivity` uses `NO_SIGNAL_TIMEOUT_MINUTES` (30 by default) and returns OFFLINE at the valid GPS receipt deadline. A new assignment without a GPS fix starts its clock when assigned. Heartbeats still update Packet Health. The newest server `status_checked_at` wins between vehicle and socket/API observations, and the mobile app uses its existing blue marker for OFFLINE.
 
 Shared marker, path and gauge palette:
 
@@ -27,7 +27,7 @@ Shared marker, path and gauge palette:
 
 There is also a neutral gray **Status unavailable** display for fresh communication whose motion/ignition classification is unknown. It is not silently classified as stopped, idle or no-signal. The shared fallback timeout changed from ten to thirty minutes, uses the existing 5 km/h movement threshold, and requires explicit ignition evidence for idle/stopped. Recognized backend states remain authoritative.
 
-When the phone itself loses connectivity, cached observations are labelled as offline cache; the client does not pretend it knows about heartbeats it could not receive. An unreachable vehicle retains its last valid map coordinates and recorded GPS timestamp, but its current-speed gauge is unavailable. Coordinate-follow effects do not run for status-only packets or unchanged coordinates; there is no generated movement.
+When the phone itself loses connectivity, cached observations are labelled as offline cache. An unreachable vehicle retains its last valid map coordinates and recorded GPS timestamp. The gauge displays 0 km/h when current speed is missing. Coordinate-follow effects do not run for status-only packets or unchanged coordinates.
 
 The latest-location API now returns the persisted `course` field, which was previously omitted and prevented ordinary API-loaded markers from using their recorded heading.
 
@@ -40,7 +40,7 @@ The endpoint reuses `mobileHistorySql`, `mobileDailyRows` and the production pla
 * **Speed:** newest authoritative current speed; explicit null is preserved. An old moving fix is not used as a current-speed substitute after the server reports unreachable.
 * **Address:** existing address/attribution on the selected latest-location observation; unavailable addresses stay unavailable. Existing approximate cell-area labels remain explicitly approximate if that is the configured address source.
 * **Today Km / average / maximum speed:** existing valid-fix, device-partitioned PostGIS/playback rules. Invalid coordinates, `(0,0)`, impossible jumps and stationary jitter cannot fabricate a route distance. One fix cannot establish a traveled distance.
-* **Today Running / Idle / Stop:** observed-history calculation shared with mobile reports. Unknown ignition and observation gaps leave unreliable complete totals null. No missing interval becomes a stopped duration.
+* **Today Running / Idle / Stop:** use recorded intervals. A GT06 position without explicit ignition may use a recent consistent heartbeat observation from its current assignment. Unobserved gaps are excluded. The Live Map displays missing distances, speeds, and durations as zero in their respective units.
 * **Total Km:** configured authoritative `vehicles.odometer` in kilometres; if absent it remains null. Neither today's distance nor the screenshot's odometer is substituted.
 * **From Last Stop:** most recent actual, valid GPS stop observation with ignition off and speed at/below the configured movement threshold, constrained to a current device assignment. Route distance comes from the same playback query from that observation onward. Duration is the observed elapsed time to the latest recorded fix, matching the existing dashboard meaning; it is not claimed to be engine-running time. No reliable stop, multiple contributing devices, a range older than 31 days, or excessive history leaves these fields unavailable.
 
@@ -49,6 +49,8 @@ Today Path contains only coordinates read from PostgreSQL. Rejected jumps, inval
 The displayed path is themed with the **current vehicle status**. It is not presented as historical segment-by-segment engine-state classification, which sparse ignition history cannot support. Settings explains this distinction. Leaflet now calls `setStyle` for an existing polyline when its theme changes; previously color updates only moved its geometry.
 
 ## Controls
+
+* Lock / Unlock opens the existing relay confirmation sheet for eligible users and configured devices. The action label follows server-confirmed relay state. Lock requires a recent valid fix at 0 km/h and a recent explicit ignition-off report. The tracker checks eligibility again before dispatch.
 
 * Target/recenter: in-app camera only, selected valid GPS coordinates, restores Auto Center.
 * Arrow: selected vehicle GPS is the destination. It tries the native Google Maps scheme, then the universal Google Maps directions URL/browser fallback. It does not request phone location, does not supply the phone as destination, validates coordinates, prevents duplicate taps and reports URL-opening failures. Universal URL behavior follows [Google Maps URLs](https://developers.google.com/maps/documentation/urls/get-started).

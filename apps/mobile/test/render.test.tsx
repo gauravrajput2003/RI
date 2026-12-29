@@ -6,24 +6,27 @@ import { useVehicleStore } from '../store/vehicleStore';
 import { LiveVehicleRow } from '../components/LiveVehicleRow';
 import LiveMap from '../app/(app)/map';
 import type { Location } from '../types/models';
+import type { LiveMapData } from '../../../packages/shared-types/src/live-map';
 
-const boundary = vi.hoisted(() => ({ animate: vi.fn(), directions:vi.fn(), focus:undefined as undefined|(()=>void|(()=>void)), renders: new Map<string, number>(), vehicles: [
+const boundary = vi.hoisted(() => ({ animate: vi.fn(), directions:vi.fn(), focus:undefined as undefined|(()=>void|(()=>void)), metrics:undefined as LiveMapData|undefined, relayState:'unknown', relayConfigured:false, relayApiConfigured:true, renders: new Map<string, number>(), vehicles: [
   { id: 'a', vehicle_number: 'A', alias: null, vehicle_type: 'Bike', odometer: null, active: true },
   { id: 'b', vehicle_number: 'B', alias: null, vehicle_type: 'EVCar' as string|null, odometer: null, active: true },
 ] }));
 vi.mock('../components/fleet/NearbySheet',()=>({NearbySheet:(props:Record<string,unknown>)=>React.createElement('Nearby',props)}));
 vi.mock('../components/fleet/StreetViewSheet',()=>({StreetViewSheet:(props:Record<string,unknown>)=>React.createElement('StreetView',props)}));
 vi.mock('../features/map/navigation',async importOriginal=>({...await importOriginal<Record<string,unknown>>(),openVehicleDirections:boundary.directions}));
-vi.mock('../features/map/live-data',()=>({useLiveMapData:()=>({})}));
+vi.mock('../features/map/live-data',()=>({useLiveMapData:()=>({data:boundary.metrics})}));
+vi.mock('../features/relay/queries',()=>({useVehicleRelay:()=>({data:{state:boundary.relayState,configured:boundary.relayApiConfigured}})}));
+vi.mock('../components/fleet/RelaySheet',()=>({RelaySheet:(props:Record<string,unknown>)=>React.createElement('RelaySheet',props)}));
 vi.mock('../services/api/mobile',()=>({useAccount:()=>({data:{role:'CLIENT',permissions:[]}}),mobileMessage:(e:Error)=>e.message}));
 vi.mock('../components/fleet/ShareSheet',()=>({ShareSheet:()=>null}));
 vi.mock('../components/fleet/BottomTabs',()=>({ReportDots:()=>null}));
 vi.mock('react-native-safe-area-context',()=>({SafeAreaView:'SafeAreaView'}));
-vi.mock('@expo/vector-icons',()=>({Feather:'Icon',MaterialCommunityIcons:'Icon'}));
+vi.mock('@expo/vector-icons',()=>({Feather:'Icon',FontAwesome6:'Icon',MaterialCommunityIcons:'Icon'}));
 vi.mock('react-native', () => ({PanResponder:{create:(handlers:Record<string,unknown>)=>({panHandlers:handlers})},Switch:'Switch',ScrollView:'ScrollView', View: 'View', Text: 'Text', Pressable: 'Pressable', ActivityIndicator: 'ActivityIndicator', StyleSheet: { create: (styles: unknown) => styles } }));
 vi.mock('expo-router', async () => {const React=await import('react');return {router:{push:vi.fn(),replace:vi.fn()},useFocusEffect:(callback:()=>void|(()=>void))=>{boundary.focus=callback;React.useEffect(callback,[callback]);}};});
 vi.mock('react-native-svg',()=>({SvgXml:'SvgXml'}));
-vi.mock('../features/vehicles/queries', () => ({ useVehicles: () => ({ data: { data: boundary.vehicles } }), useLatestLocation:()=>({dataUpdatedAt:0}) }));
+vi.mock('../features/vehicles/queries', () => ({ useVehicles: () => ({ data: { data: boundary.vehicles.map(vehicle=>({...vehicle,relay_configured:boundary.relayConfigured})) } }), useLatestLocation:()=>({dataUpdatedAt:0}) }));
 vi.mock('../components/VehicleCard', () => ({ VehicleCard: ({ vehicle }: { vehicle: { id: string } }) => {
   boundary.renders.set(vehicle.id, (boundary.renders.get(vehicle.id) ?? 0) + 1); return null;
 } }));
@@ -37,7 +40,7 @@ vi.mock('../features/map/LeafletMap', async () => {
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const point = (latitude: number, longitude: number, second = 0): Location => ({ latitude, longitude, server_received_at: `2026-09-11T00:00:0${second}Z` });
 describe('rendered mobile integration (native UI boundaries only mocked)', () => {
-  beforeEach(() => { useLiveVehicleStore.getState().clear(); useVehicleStore.setState({ selectedVehicleId: null, followSelected: true }); boundary.renders.clear(); boundary.animate.mockClear(); });
+  beforeEach(() => { useLiveVehicleStore.getState().clear(); useVehicleStore.setState({ selectedVehicleId: null, followSelected: true }); boundary.renders.clear(); boundary.animate.mockClear(); boundary.metrics=undefined;boundary.relayConfigured=false;boundary.relayState='unknown'; });
   it('one GPS update does not rerender another vehicle row', async () => {
     let tree!: ReactTestRenderer;
     await act(async () => { tree = create(<>{boundary.vehicles.map(vehicle => <LiveVehicleRow key={vehicle.id} vehicle={vehicle} />)}</>); });
@@ -53,11 +56,12 @@ describe('rendered mobile integration (native UI boundaries only mocked)', () =>
     await act(async () => { tree = create(<LiveMap />); });
     const map = tree.root.findByType('MapView' as React.ElementType);
     expect(tree.root.findAllByType('Marker' as React.ElementType)).toHaveLength(1);
-    expect(tree.root.findByType('Marker' as React.ElementType).props.iconSize).toEqual([28,56]);
+    expect(tree.root.findByType('Marker' as React.ElementType).props.iconSize).toEqual([39,52]);
     for(const label of ['Today Km','Total Km','1.00000, 2.00000 · Last known location'])expect(JSON.stringify(tree.toJSON())).toContain(label);
-    const detailLabels=['Today Running','Today Idle','Today Stop','Avg Speed','Max Speed','From Last Stop','Play Back','Share','Notification'];
+    const detailLabels=['Today Running','Today Idle','Today Stop','Avg Speed','Max Speed','From Last Stop'];
     const expectCollapsed=()=>{for(const label of detailLabels)expect(JSON.stringify(tree.toJSON())).not.toContain(label);};
     expectCollapsed();
+    for(const label of ['Play Back','Share live vehicle','Notification'])expect(tree.root.findByProps({accessibilityLabel:label})).toBeTruthy();
     const drag=()=>tree.root.findByProps({testID:'live-map-panel-drag'}).props;
     expect(drag().onMoveShouldSetPanResponder(null,{dx:60,dy:12})).toBe(false);
     expect(drag().onMoveShouldSetPanResponder(null,{dx:0,dy:5})).toBe(false);
@@ -148,4 +152,55 @@ describe('rendered mobile integration (native UI boundaries only mocked)', () =>
     }
   });
 
+});
+
+it('shows zeros, live gauge colors and controls for configured relays in the fixed action bar',async()=>{
+ useVehicleStore.setState({selectedVehicleId:'a',followSelected:true});
+ boundary.relayConfigured=true;
+ boundary.relayState='locked';
+ boundary.metrics={vehicleId:'a',generatedAt:'2026-09-11T00:00:00Z',day:'2026-09-11',timeZone:'Asia/Kolkata',todayKm:0,totalKm:203,
+  todayRunningSeconds:0,todayIdleSeconds:30,todayStoppedSeconds:120,avgSpeed:0,maxSpeed:0,fromLastStopKm:0,fromLastStopSeconds:0,path:[],pathUnavailable:null};
+ let tree!:ReactTestRenderer;
+ await act(async()=>{tree=create(<LiveMap/>)});
+ expect(JSON.stringify(tree.toJSON())).toContain('203 Km');
+ await act(async()=>tree.root.findByProps({accessibilityLabel:'Unlock'}).props.onPress());
+ expect(tree.root.findByType('RelaySheet' as React.ElementType).props.vehicle.id).toBe('a');
+ await act(async()=>tree.root.findByProps({accessibilityLabel:'Expand live map details'}).props.onPress());
+ for(const value of ['0 Km','0 km/h','00:00','30 sec','00:02'])expect(JSON.stringify(tree.toJSON())).toContain(value);
+ expect(tree.root.findAllByType('ScrollView' as React.ElementType)).toHaveLength(0);
+ const viewport=tree.root.findAllByType('View' as React.ElementType).find(node=>node.props.onLayout);
+ await act(async()=>viewport!.props.onLayout({nativeEvent:{layout:{height:440}}}));
+ const details=tree.root.findByType('ScrollView' as React.ElementType);
+ expect(details.findAllByProps({accessibilityLabel:'Unlock'})).toHaveLength(0);
+ expect(tree.root.findByProps({accessibilityLabel:'Unlock'})).toBeTruthy();
+ boundary.metrics=undefined;
+ boundary.relayState='unknown';
+ await act(async()=>tree.update(<LiveMap/>));
+ const panel=JSON.stringify(tree.root.findByProps({testID:'live-map-panel'}).findAllByType('Text' as React.ElementType).map(node=>node.props.children).filter(value=>typeof value==='string'));
+ expect(panel.match(/"0 Km"/g)).toHaveLength(4);
+ expect(panel.match(/"00:00"/g)).toHaveLength(4);
+ expect(panel.match(/"0 km\/h"/g)).toHaveLength(2);
+ expect(panel).not.toContain('Missing readings');
+ expect(details.findByProps({name:'gauge',solid:true}).props.color).toBe('#3b82f6');
+ expect(tree.root.findByProps({accessibilityLabel:'Current speed 0 km/h'})).toBeTruthy();
+ expect(tree.root.findByProps({accessibilityLabel:'Lock'})).toBeTruthy();
+ expect(tree.root.findAllByProps({accessibilityLabel:'Relay'})).toHaveLength(0);
+ boundary.relayState='unlocked';
+ await act(async()=>useLiveVehicleStore.getState().upsert('a',{...point(20,30,1),state:'MOVING',current_speed:8}));
+ const runningGauge=tree.root.findByProps({accessibilityLabel:'Current speed 8 km/h'});
+ expect(runningGauge.findByType('SvgXml' as React.ElementType).props.xml).toContain('stroke="#22c55e" stroke-width="3"');
+ expect(tree.root.findByProps({accessibilityLabel:'Lock'})).toBeTruthy();
+ expect(details.findByProps({name:'gauge',solid:true}).props.color).toBe('#22c55e');
+ await act(async()=>useLiveVehicleStore.getState().upsert('a',{...point(20,30,2),state:'STOPPED',current_speed:0}));
+ expect(details.findByProps({name:'gauge',solid:true}).props.color).toBe('#ef4444');
+ boundary.relayApiConfigured=false;
+ await act(async()=>tree.update(<LiveMap/>));
+ expect(tree.root.findAllByProps({accessibilityLabel:'Lock'})).toHaveLength(0);
+ expect(tree.root.findByType('RelaySheet' as React.ElementType).props.vehicle).toBeNull();
+ boundary.relayApiConfigured=true;
+ boundary.relayConfigured=false;
+ await act(async()=>tree.update(<LiveMap/>));
+ expect(tree.root.findAllByProps({accessibilityLabel:'Lock'})).toHaveLength(0);
+ expect(tree.root.findAllByProps({accessibilityLabel:'Unlock'})).toHaveLength(0);
+ await act(async()=>tree.unmount());
 });

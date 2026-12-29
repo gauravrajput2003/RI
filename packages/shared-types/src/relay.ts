@@ -16,7 +16,7 @@ export interface VehicleRelay {
 }
 /** Relay commands require an explicit model command profile in addition to protocol. */
 export function relayProtocolSupport(protocol:string|null,profile?:string|null):{supported:boolean;code:string;message:string}{
- if(protocol==='GT06'&&profile==='CONCOX_GT06_DYD')return {supported:true,code:'RELAY_READY',message:'Relay ready. Restore does not require ignition off or GPS. Cut requires a current valid speed below 20 km/h.'};
+ if(protocol==='GT06'&&profile==='CONCOX_GT06_DYD')return {supported:true,code:'RELAY_READY',message:'Relay ready. Restore does not require ignition off or GPS. Lock requires fresh GPS at 0 km/h and a recent ignition-off report.'};
  return {supported:false,code:'RELAY_UNSUPPORTED',message:protocol==='GT06'
   ?'No supported relay command profile is selected. Ask your administrator to verify the tracker model and select its relay profile in Vehicle management.'
   :'This tracker does not support remote relay control.'};
@@ -38,8 +38,9 @@ export function relaySafety(v:RelaySnapshot,now=new Date(),action:RelayAction='l
  // Restoring the circuit is distinct from immobilization. Ignition/speed/GPS
  // must not prevent an owner from restoring it over a live authenticated link.
  if(action==='unlock')return {code:'RELAY_READY',message:'Restore ready. Ignition may be ON; GPS freshness is not required for restore.'};
- const fresh=(value:string|null)=>value!==null&&Number.isFinite(Date.parse(value))&&+now-Date.parse(value)<=60000&&Date.parse(value)<=+now+30000&&Date.parse(value)>=Date.parse(v.assigned_at??'');
- if(!fresh(v.last_seen_at)||!fresh(v.tracker_timestamp)||!fresh(v.server_received_at)||!v.gps_valid||v.latitude===null||v.longitude===null||!Number.isFinite(v.latitude)||!Number.isFinite(v.longitude)||Math.abs(v.latitude)>90||Math.abs(v.longitude)>180||(v.latitude===0&&v.longitude===0))return {code:'RELAY_GPS_STALE',message:'Cut requires a valid speed/GPS reading within 60 seconds. An old zero-speed reading cannot prove the vehicle is still below 20 km/h.'};
- if(v.speed===null||v.current_speed===null||!Number.isFinite(v.speed)||!Number.isFinite(v.current_speed)||v.speed<0||v.current_speed<0||v.speed>=20||v.current_speed>=20)return {code:'RELAY_SPEED_UNSAFE',message:'Cut requires a known current speed below 20 km/h (including zero). Ignition ON is allowed.'};
+ const fresh=(value:string|null,maxAge=60000)=>value!==null&&Number.isFinite(Date.parse(value))&&+now-Date.parse(value)<=maxAge&&Date.parse(value)<=+now+30000&&Date.parse(value)>=Date.parse(v.assigned_at??'');
+ if(!fresh(v.last_seen_at)||!fresh(v.tracker_timestamp,15000)||!fresh(v.server_received_at,15000)||!v.gps_valid||v.latitude===null||v.longitude===null||!Number.isFinite(v.latitude)||!Number.isFinite(v.longitude)||Math.abs(v.latitude)>90||Math.abs(v.longitude)>180||(v.latitude===0&&v.longitude===0))return {code:'RELAY_GPS_STALE',message:'Lock requires a valid GPS fix within 15 seconds.'};
+ if(v.speed!==0||v.current_speed!==0)return {code:'RELAY_SPEED_UNSAFE',message:'Lock requires both GPS speed and current speed to be 0 km/h.'};
+ if(v.ignition!==false||!fresh(v.heartbeat_at))return {code:'RELAY_IGNITION_UNSAFE',message:'Lock requires a recent ignition-off report. Park safely and turn the ignition off.'};
  return support;
 }

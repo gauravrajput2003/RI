@@ -4,11 +4,10 @@ import {requireOnline} from '../../services/api/mobile';
 import {useAuthStore} from '../../store/authStore';
 import {config} from '../../constants/config';
 import type {RelayAction,VehicleRelay,RelayCommand} from '../../../../packages/shared-types/src/relay';
-export function useVehicleRelay(id:string){
+export function useVehicleRelay(id:string,refetchInterval=1000){
  const session=useAuthStore(state=>state.sessionKey);
- // Mounted only while the relay dialog is open. Poll quickly enough to catch
- // trackers that wake briefly; do not enqueue a command for their next wake-up.
- return useQuery<VehicleRelay>({queryKey:['vehicle-relay',session,id],enabled:Boolean(session&&id)&&!config.demoMode,retry:1,staleTime:0,refetchInterval:1000,
+ // The relay dialog polls quickly for replies. The Live Map uses a slower status refresh.
+ return useQuery<VehicleRelay>({queryKey:['vehicle-relay',session,id],enabled:Boolean(session&&id)&&!config.demoMode,retry:1,staleTime:0,refetchInterval,
   queryFn:async({signal})=>{requireOnline();return (await api.get<{data:VehicleRelay}>(`/vehicles/${encodeURIComponent(id)}/relay`,{signal})).data.data;}});
 }
 export async function sendRelayRequest(id:string,action:RelayAction,idempotencyKey:string,probe?:{profile:string;connectionId:string}){

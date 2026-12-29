@@ -43,7 +43,9 @@ mobileApi.put('/push-device',permission(P.notificationsView),route(async(req,res
   await client.query('DELETE FROM mobile_push_devices WHERE expo_token=$1 AND id<>$2',[body.expoToken,body.installationId]);
   await client.query(`INSERT INTO mobile_push_devices(id,user_id,expo_token,platform,refresh_token_hash,enabled,sound,vibration,voice,voice_vehicles)
    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(id) DO UPDATE SET user_id=EXCLUDED.user_id,expo_token=EXCLUDED.expo_token,
-   platform=EXCLUDED.platform,refresh_token_hash=EXCLUDED.refresh_token_hash,enabled=EXCLUDED.enabled,sound=EXCLUDED.sound,vibration=EXCLUDED.vibration,voice=EXCLUDED.voice,voice_vehicles=EXCLUDED.voice_vehicles,updated_at=now()`,
+   platform=EXCLUDED.platform,refresh_token_hash=EXCLUDED.refresh_token_hash,enabled=EXCLUDED.enabled,sound=EXCLUDED.sound,vibration=EXCLUDED.vibration,voice=EXCLUDED.voice,voice_vehicles=EXCLUDED.voice_vehicles,
+   updated_at=CASE WHEN (mobile_push_devices.enabled,mobile_push_devices.voice,mobile_push_devices.expo_token)
+     IS DISTINCT FROM (EXCLUDED.enabled,EXCLUDED.voice,EXCLUDED.expo_token) THEN now() ELSE mobile_push_devices.updated_at END`,
   [body.installationId,req.user!.id,body.expoToken,body.platform,hash,body.enabled,body.sound,body.vibration,body.voice,JSON.stringify(body.voiceVehicles)]);
  });
  res.json({success:true,data:{userId:req.user!.id}});
@@ -62,10 +64,35 @@ mobileApi.get('/support-contact', route(async (req, res) => {
   res.json({success:true,data:contact});
 }));
 mobileApi.get('/session', route(async (req, res) => {
-  const user = (await query(`SELECT id,name,username,email,mobile,avatar_url AS "avatarUrl",role,
+  const user = (await query(`SELECT id,name,username,email,mobile,address,avatar_url AS "avatarUrl",role,
     CASE WHEN role='SUPER_ADMIN' THEN NULL ELSE ${spendableSql('users')} END AS coins FROM users WHERE id=$1 AND active=true`, [req.user!.id])).rows[0];
   res.setHeader('Cache-Control', 'no-store');
   res.json({ success: true, data: { ...user, permissions: await effectivePermissions(req.user!.id, req.user!.role) } });
+}));
+const profileBody = z.object({
+  name: z.string().trim().min(1, 'Enter your name.').max(120),
+  email: z.string().trim().max(254).email('Enter a valid email address.').toLowerCase(),
+  mobile: z.string().trim().regex(/^(?:\+?[0-9 ()-]{7,20})?$/, 'Enter a valid mobile number.')
+    .refine(value => !value || value.replace(/\D/g, '').length >= 7, 'Enter a valid mobile number.'),
+  address: z.string().trim().max(500),
+}).strict();
+mobileApi.patch('/profile', route(async (req, res) => {
+  const parsed = profileBody.safeParse(req.body);
+  if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', parsed.error.issues[0].message);
+  const { name, email, mobile, address } = parsed.data;
+  const id = req.user!.id;
+  const emailTaken = () => new AppError(409, 'PROFILE_EMAIL_TAKEN', 'This email address is already in use.');
+  if ((await query('SELECT 1 FROM users WHERE lower(email)=$1 AND id<>$2', [email, id])).rows.length) throw emailTaken();
+  try {
+    const { rows } = await query(`UPDATE users SET name=$2,email=$3,mobile=$4,address=$5,updated_at=now()
+      WHERE id=$1 AND active=true RETURNING name,email,mobile,address`, [id, name, email, mobile || null, address || null]);
+    if (!rows[0]) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Account not found');
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, data: rows[0] });
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === '23505') throw emailTaken();
+    throw error;
+  }
 }));
 mobileApi.get('/vehicles/:id', permission(P.vehicleView), route(async (req, res) => {
   const id = await visible(req);

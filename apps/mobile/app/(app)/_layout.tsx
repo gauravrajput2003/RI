@@ -21,7 +21,7 @@ export default function AppLayout() {
       if(pathname==='/add-driver'){router.replace({pathname:'/(app)/drivers',params:{vehicleId:typeof driverParams.vehicleId==='string'?driverParams.vehicleId:'',vehicleNumber:typeof driverParams.vehicleNumber==='string'?driverParams.vehicleNumber:''}});return true;}
       if(pathname==='/drivers'){router.replace(driverParams.vehicleId?'/(app)':'/(app)/profile');return true;}
       if(pathname==='/announcement-center'){router.replace('/(app)');return true;}
-      if(['/change-password','/coins','/announcements'].includes(pathname)){router.replace('/(app)/profile');return true;}
+      if(['/edit-profile','/change-password','/coins','/announcements'].includes(pathname)){router.replace('/(app)/profile');return true;}
       if(['/add-vehicle','/edit-vehicle','/notifications'].includes(pathname)){router.replace('/(app)/vehicles');return true;}
       if(router.canGoBack())router.back();else router.replace('/(app)');
       return true;
@@ -37,12 +37,12 @@ export default function AppLayout() {
       screenOptions={{ headerShown: false }}
       tabBar={({ state, navigation }) => {
         const currentRoute = state.routes[state.index].name;
-        if (!['report','reports', 'index', 'profile', 'change-password'].includes(currentRoute)) {
+        if (!['report','reports', 'index', 'profile', 'edit-profile', 'change-password'].includes(currentRoute)) {
           return null;
         }
         return (
           <FleetBottomTabs
-            selected={currentRoute==='change-password'?'profile':currentRoute==='report'?'reports':currentRoute}
+            selected={currentRoute==='edit-profile'||currentRoute==='change-password'?'profile':currentRoute==='report'?'reports':currentRoute}
             navigate={name => {
               if(name==='reports'){setReportMenu(true);return;}
               const target = state.routes.find(route => route.name === name);
@@ -58,6 +58,7 @@ export default function AppLayout() {
       <Tabs.Screen name="report" options={{ href: null }} />
       <Tabs.Screen name="reports" options={{ title: 'Report' }} />
       <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
+      <Tabs.Screen name="edit-profile" options={{ href: null }} />
       <Tabs.Screen name="vehicles" options={{ href: null }} />
       <Tabs.Screen name="subscription" options={{ href: null }} />
       <Tabs.Screen name="settings" options={{ href: null }} />

@@ -1,3 +1,4 @@
+import {vehicleActivityJoin} from './activity.js';
 import {dailyMetricsSql} from './daily-metrics.js';
 import type {PoolClient} from 'pg';
 import {env} from '../../config/env.js';
@@ -18,13 +19,14 @@ const fleetCte=`${userScopeCte}, fleet AS (
     CASE WHEN ds.updated_at>=a.assigned_at THEN ds.current_speed ELSE latest.speed END AS speed,latest.tracker_timestamp,latest.server_received_at,COALESCE(latest.address,last_address.address) AS address,CASE WHEN ds.state_since_at>=a.assigned_at THEN ds.state_since_at END AS status_since_at,
     today.today_distance_km,today.today_running_seconds,
     CASE WHEN NOT v.active THEN 'INACTIVE' WHEN d.id IS NULL THEN 'NEW'
-      WHEN d.last_seen_at IS NULL OR d.last_seen_at<a.assigned_at OR d.last_seen_at<now()-($2::int*interval '1 minute') THEN 'UNREACHABLE'
+      WHEN activity.gps_clock_at IS NULL OR activity.gps_clock_at<=now()-($2::int*interval '1 minute') THEN 'UNREACHABLE'
       WHEN v.overspeed_limit IS NOT NULL AND COALESCE(CASE WHEN ds.updated_at>=a.assigned_at THEN ds.current_speed ELSE latest.speed END,0)>v.overspeed_limit THEN 'OVERSPEED'
-      WHEN ds.updated_at>=a.assigned_at AND ds.state='MOVING' THEN 'RUNNING' WHEN ds.updated_at>=a.assigned_at AND ds.state='IDLE' THEN 'IDLE' WHEN ds.updated_at>=a.assigned_at AND ds.state='STOPPED' THEN 'STOPPED' ELSE 'UNREACHABLE' END AS fleet_status
+      WHEN ds.updated_at>=a.assigned_at AND ds.state='MOVING' THEN 'RUNNING' WHEN ds.updated_at>=a.assigned_at AND ds.state='IDLE' THEN 'IDLE' WHEN ds.updated_at>=a.assigned_at AND ds.state='STOPPED' THEN 'STOPPED' ELSE 'NEW' END AS fleet_status
   FROM vehicles v JOIN user_scope scope ON scope.id=v.owner_id AND v.deleted_at IS NULL
   JOIN users client ON client.id=v.owner_id LEFT JOIN users admin ON admin.id=CASE WHEN client.role='CLIENT' THEN client.owner_id WHEN client.role='ADMIN' THEN client.id END AND admin.role='ADMIN'
   LEFT JOIN vehicle_device_assignments a ON a.vehicle_id=v.id AND a.unassigned_at IS NULL
   LEFT JOIN devices d ON d.id=a.device_id LEFT JOIN device_status ds ON ds.device_id=d.id
+  ${vehicleActivityJoin}
   LEFT JOIN LATERAL(SELECT l.speed,l.tracker_timestamp,l.server_received_at,NULLIF(l.metadata->>'address','') AS address FROM locations l WHERE l.vehicle_id=v.id AND l.device_id=d.id AND l.server_received_at>=a.assigned_at ORDER BY l.server_received_at DESC LIMIT 1) latest ON true
   LEFT JOIN LATERAL(SELECT NULLIF(l.metadata->>'address','') AS address FROM locations l WHERE l.vehicle_id=v.id AND l.device_id=d.id AND l.server_received_at>=a.assigned_at AND l.metadata ? 'address' ORDER BY l.tracker_timestamp DESC LIMIT 1) last_address ON true
   LEFT JOIN LATERAL (${dailyMetricsSql}) today ON true

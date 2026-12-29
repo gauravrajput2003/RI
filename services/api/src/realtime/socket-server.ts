@@ -23,7 +23,7 @@ export function configureSockets(io:Server,authorizer:VehicleAuthorizer,authenti
     } catch { socket.disconnect(true); }
   });
 }
-export async function publishVehicleLocation(io:Server,vehicleId:string,payload:Record<string,unknown>):Promise<void>{
+export async function publishVehicleLocation(io:Server,vehicleId:string,payload:Record<string,unknown>,event:'vehicle:location'|'vehicle:status'='vehicle:location'):Promise<void>{
   const authorizer=authorizers.get(io);
   if(!authorizer)return;
   // Membership is a delivery candidate, not a permanent permission grant.
@@ -31,7 +31,7 @@ export async function publishVehicleLocation(io:Server,vehicleId:string,payload:
     const principal=socket.data.principal as SocketPrincipal|undefined;
     try {
       if(principal && await sessionAllowed(authorizer,principal)&&await authorizer.canAccessVehicle(principal.id,vehicleId)){
-        socket.emit('vehicle:location',payload);
+        socket.emit(event,payload);
       } else { await socket.leave(`vehicle:${vehicleId}`); }
     } catch { await socket.leave(`vehicle:${vehicleId}`); }
   }

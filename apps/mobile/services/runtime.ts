@@ -25,9 +25,9 @@ export function startRuntime(queryClient: QueryClient) {
   let appActive = AppState.currentState === 'active';
   let savedPages: unknown;
   let savedLive: unknown;
-  const receive = (payload: unknown) => {
+  const receive = (payload: unknown, statusOnly = false) => {
     const location = normalizeLocation(payload);
-    if (location?.vehicle_id) useLiveVehicleStore.getState().upsert(location.vehicle_id, location);
+    if (location?.vehicle_id) useLiveVehicleStore.getState().upsert(location.vehicle_id, location, statusOnly);
   };
   const realtime = createSocketLifecycle(token => {
     return io(config.socketUrl, {
@@ -35,7 +35,7 @@ export function startRuntime(queryClient: QueryClient) {
       reconnectionDelay: 1000, reconnectionDelayMax: 10000, randomizationFactor: 0.3,
     }) as unknown as SocketPort;
   }, {
-    location: receive, status: receive, notification:publishMobileAlert,
+    location: receive, status: payload => receive(payload, true), notification:publishMobileAlert,
     parking:()=>{void queryClient.invalidateQueries({queryKey:['parking']});void queryClient.invalidateQueries({queryKey:['vehicles']});},
     connection: connected => useRuntimeStore.setState({ connected }),
     unauthorized: () => { void api.refreshSession().catch(() => undefined); },
@@ -61,7 +61,7 @@ export function startRuntime(queryClient: QueryClient) {
       queryClient.setQueryData(vehicleKeys.list, {
         pages: [{ success: true, data: snapshot.vehicles }], pageParams: [undefined],
       }, { updatedAt: 0 });
-      for (const [id, location] of Object.entries(snapshot.locations)) useLiveVehicleStore.getState().upsert(id, location);
+      for (const [id, location] of Object.entries(snapshot.locations)) useLiveVehicleStore.getState().upsert(id, location, location.status_only);
       savedPages = queryClient.getQueryData(vehicleKeys.list);
       savedLive = useLiveVehicleStore.getState().byVehicleId;
     },

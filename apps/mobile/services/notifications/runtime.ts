@@ -80,6 +80,10 @@ export function startNotificationRuntime(queryClient?:QueryClient){
   let chime:Promise<void>|undefined;
   if(alert.userId){const saved=JSON.parse(await AsyncStorage.getItem(PUSH_SESSION)??'null');if(saved?.userId!==alert.userId||saved.sessionKey!==expected)return;}
   if(!alert.voiceOnly&&await claimAlert(alert.id,'popup')){
+   if(alert.eventType==='VEHICLE_UNREACHABLE'){
+    void queryClient?.invalidateQueries({queryKey:['vehicles','latest',alert.vehicleId]});
+    void queryClient?.invalidateQueries({queryKey:['vehicles','list']});
+   }
    if(disposed||useAuthStore.getState().sessionKey!==expected||AppState.currentState!=='active')return;
    const previous=useNotificationStore.getState().alert;
    if(isParkingWarning(alert)||alert.eventType==='PARKING_RETURNED'&&previous?.vehicleId===alert.vehicleId){stopVoice();stopParkingAlarm();}

@@ -33,7 +33,7 @@ GT06_RELAY_MODELS='{"MY_CONFIRMED_MODEL":{"lock":"DYD,{password}#","unlock":"HFY
 
 Only set languageField:false if that firmware's documentation or capture verifies the legacy format. Alternate RELAY,1#/RELAY,0# text and exact reply strings can be configured for a confirmed model. There is no password fallback. A nonempty unknown model fails closed. No live model, password, wiring setting or safety threshold was changed by this patch.
 
-Concox documents device-side cut-off restrictions for GPS fix and speed below approximately 20 km/h. Wiring/polarity and password are installer/model requirements. RI deliberately requires fresh valid GPS, zero speed and ignition off for both actions. Do not weaken those checks to force a test.
+Concox documents device-side cut-off restrictions for GPS fix and speed below approximately 20 km/h. Wiring/polarity and password are installer/model requirements. RI requires fresh GPS, zero speed and a recent ignition-off heartbeat before locking. Restore requires a live authenticated tracker connection and verified relay configuration.
 
 ## Real-device test
 

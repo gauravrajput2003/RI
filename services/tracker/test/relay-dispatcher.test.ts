@@ -20,7 +20,7 @@ beforeAll(async()=>{
  CREATE TABLE device_status(device_id uuid PRIMARY KEY REFERENCES devices,current_speed double precision DEFAULT 0,current_ignition boolean DEFAULT false,last_heartbeat_at timestamptz DEFAULT now());
  CREATE TABLE locations(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),vehicle_id uuid REFERENCES vehicles,device_id uuid REFERENCES devices,latitude double precision DEFAULT 28,longitude double precision DEFAULT 76,speed double precision DEFAULT 0,gps_valid boolean DEFAULT true,tracker_timestamp timestamptz DEFAULT now(),server_received_at timestamptz DEFAULT now());
  CREATE TABLE admin_permissions(admin_id uuid,permission_key text,allowed boolean);`);
- for(const name of ['028_vehicle_relay_commands.sql','031_gt06_relay_dispatch.sql','032_relay_wire_evidence.sql','033_relay_probe_heartbeat.sql'])await db.exec(await readFile(new URL(`../../../database/migrations/${name}`,import.meta.url),'utf8'));
+ for(const name of ['028_vehicle_relay_commands.sql','031_gt06_relay_dispatch.sql','032_relay_wire_evidence.sql','033_relay_probe_heartbeat.sql','039_tracker_ignition_observation.sql'])await db.exec(await readFile(new URL(`../../../database/migrations/${name}`,import.meta.url),'utf8'));
 },60000);
 afterAll(async()=>db?.close());
 beforeEach(async()=>{
@@ -31,7 +31,7 @@ beforeEach(async()=>{
  await db.query('INSERT INTO users(id) VALUES($1),($2)',[owner,other]);await db.query("INSERT INTO vehicles(id,owner_id,vehicle_number) VALUES($1,$2,'A'),($3,$4,'B')",[vehicle,owner,otherVehicle,other]);
  await db.query("INSERT INTO devices(id,owner_id,relay_profile) VALUES($1,$2,'CONCOX_GT06_DYD'),($3,$4,'CONCOX_GT06_DYD')",[device,owner,otherDevice,other]);
  await db.query('INSERT INTO vehicle_device_assignments(id,vehicle_id,device_id) VALUES($1,$2,$3),($4,$5,$6)',[assignment,vehicle,device,otherAssignment,otherVehicle,otherDevice]);
- await db.query('INSERT INTO device_status(device_id) VALUES($1),($2)',[device,otherDevice]);await db.query('INSERT INTO locations(vehicle_id,device_id) VALUES($1,$2),($3,$4)',[vehicle,device,otherVehicle,otherDevice]);
+ await db.query('INSERT INTO device_status(device_id,heartbeat_ignition,heartbeat_ignition_at) VALUES($1,false,now()),($2,false,now())',[device,otherDevice]);await db.query('INSERT INTO locations(vehicle_id,device_id) VALUES($1,$2),($3,$4)',[vehicle,device,otherVehicle,otherDevice]);
  socket=makeSocket();secondSocket=makeSocket();await worker.bind(device,connection,'GT06',socket as unknown as Socket);await worker.bind(otherDevice,otherConnection,'GT06',secondSocket as unknown as Socket);
 });
 async function queue(which='A',action='lock'){
@@ -64,9 +64,13 @@ it('dispatches restore despite stale GPS and ignition ON, but keeps the live con
  await db.query("UPDATE locations SET tracker_timestamp=now()-interval '1 day',gps_valid=false,speed=NULL WHERE device_id=$1",[device]);await db.query('UPDATE device_status SET current_ignition=true,current_speed=NULL WHERE device_id=$1',[device]);
  const id=await queue('A','unlock');await worker.tick();expect(errors).toEqual([]);expect(socket.write).toHaveBeenCalledOnce();expect((await result(id)).status).toBe('sent');
 });
-it('permits a cut below 20 with ignition ON and rechecks the current speed',async()=>{
- await db.query('UPDATE locations SET speed=19 WHERE device_id=$1',[device]);await db.query('UPDATE device_status SET current_ignition=true,current_speed=19 WHERE device_id=$1',[device]);
- const id=await queue();await worker.tick();expect(errors).toEqual([]);expect(socket.write).toHaveBeenCalledOnce();expect((await result(id)).status).toBe('sent');
+it('rejects a moving vehicle even below 20 km/h and an idling vehicle at zero',async()=>{
+ await db.query('UPDATE locations SET speed=1 WHERE device_id=$1',[device]);
+ const moving=await queue();await worker.tick();expect((await result(moving)).result_code).toBe('RELAY_SPEED_UNSAFE');
+ await db.query('UPDATE locations SET speed=0 WHERE device_id=$1',[device]);
+ await db.query('UPDATE device_status SET current_ignition=true WHERE device_id=$1',[device]);
+ const idling=await queue();await worker.tick();expect((await result(idling)).result_code).toBe('RELAY_IGNITION_UNSAFE');
+ expect(errors).toEqual([]);expect(socket.write).not.toHaveBeenCalled();
 });
 it('does not replay pending or sent commands on reconnect and ignores late replies',async()=>{
  const id=await queue();await worker.tick();const frame=socket.write.mock.calls[0][0] as unknown as Buffer;await worker.unbind(connection);

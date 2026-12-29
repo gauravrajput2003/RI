@@ -55,6 +55,20 @@ describe('persisted mobile roles and ownership',()=>{
   expect((await call('get','/mobile/session').expect(200)).body.data).toMatchObject({id:client,role:'CLIENT',coins:'0'});
   expect((await call('get','/mobile/session',adminToken).expect(200)).body.data.role).toBe('ADMIN');
  });
+ it('lets the signed-in account update only its own profile and rejects duplicate emails',async()=>{
+  const path='/mobile/profile';
+  const input={name:' Updated Client ',email:' UPDATED@EXAMPLE.COM ',mobile:'+91 9876543210',address:' Rohtak '};
+  await request(app).patch('/api/v1'+path).send(input).expect(401);
+  await call('patch',path).send({...input,id:foreign,role:'SUPER_ADMIN'}).expect(400);
+  await call('patch',path).send({...input,email:' FOREIGN@TEST.LOCAL '}).expect(409);
+  await call('patch',path).send({...input,mobile:'invalid'}).expect(400);
+  const expected={name:'Updated Client',email:'updated@example.com',mobile:'+91 9876543210',address:'Rohtak'};
+  expect((await call('patch',path).send(input).expect(200)).body.data).toEqual(expected);
+  expect((await call('get','/mobile/session').expect(200)).body.data).toMatchObject({...expected,id:client,role:'CLIENT'});
+  expect((await state.db!.query('SELECT email FROM users WHERE id=$1',[foreign])).rows[0]).toEqual({email:'foreign@test.local'});
+  await call('patch',path).send({name:'Client',email:'client@test.local',mobile:'',address:''}).expect(200);
+  expect((await call('get','/mobile/session').expect(200)).body.data).toMatchObject({mobile:null,address:null});
+ });
  it('blocks client creation, announcement management, and mobile admin creation',async()=>{
   await call('post','/vehicles').send({vehicleNumber:'INVALID'}).expect(403);
   await call('post','/fleet-vehicles').send({}).expect(403);

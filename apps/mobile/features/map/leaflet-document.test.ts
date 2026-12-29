@@ -1,7 +1,7 @@
 import {Script,runInNewContext} from 'node:vm';
 import {it,expect,vi} from 'vitest';
 import {mapHtml} from './leaflet-document';
-import {getVehicleSvg} from '../../utils/vehicleIcons';
+import {motorcycleIconSize} from '../../../../packages/shared-utils/src/motorcycle-marker';
 it('bundles executable Leaflet offline and retains attribution without Google services',()=>{
  const html=mapHtml();const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match=>match[1]);
  expect(scripts).toHaveLength(2);for(const source of scripts)expect(()=>new Script(source)).not.toThrow();
@@ -9,19 +9,20 @@ it('bundles executable Leaflet offline and retains attribution without Google se
  expect(html).toContain('OpenStreetMap');expect(html).not.toMatch(/<script[^>]+src=/);
 });
 it('renders centered inline SVGs and rotates or moves a marker without replacing its SVG',()=>{
- const sources=[...mapHtml().matchAll(/<script>([\s\S]*?)<\/script>/g)];
+ const sources=[...mapHtml(undefined,true).matchAll(/<script>([\s\S]*?)<\/script>/g)];
  const element={style:{transform:''}},marker={addTo:vi.fn().mockReturnThis(),on:vi.fn(),setLatLng:vi.fn(),setIcon:vi.fn(),setZIndexOffset:vi.fn(),getElement:()=>({firstElementChild:element})};
  const map={fitBounds:vi.fn(),on:vi.fn(),removeLayer:vi.fn(),invalidateSize:vi.fn()};
  const L={map:()=>map,tileLayer:()=>({addTo:vi.fn(),on:vi.fn()}),marker:vi.fn((...args:unknown[])=>{void args;return marker;}),divIcon:(x:unknown)=>x};
  const window={ReactNativeWebView:{postMessage:vi.fn()},fleetReceive:undefined as undefined|((message:unknown)=>void)};
  runInNewContext(sources[1][1],{L,window,setTimeout:vi.fn()});
- const point={kind:'marker',coordinate:{latitude:28,longitude:76},svg:getVehicleSvg('car','running'),iconSize:[36,68],rotation:0};
+ const point={kind:'marker',coordinate:{latitude:28,longitude:76},motorcycleStatus:'running',iconSize:motorcycleIconSize,rotation:0};
  window.fleetReceive!({type:'layers',layers:[['car',point]]});
- expect(L.marker.mock.calls[0][1]).toMatchObject({icon:{className:'',iconAnchor:[18,34],iconSize:[36,68],html:expect.stringContaining('#22c55e')}});
+ expect(L.marker.mock.calls[0][1]).toMatchObject({icon:{className:'',iconAnchor:[19.5,26],iconSize:[39,52],html:expect.stringContaining('#16A34A')}});
  window.fleetReceive!({type:'updates',layers:[['car',{...point,coordinate:{latitude:29,longitude:76},rotation:90}]],removed:[]});
  expect(marker.setIcon).not.toHaveBeenCalled();expect(element.style.transform).toBe('rotate(90deg)');expect(L.marker).toHaveBeenCalledOnce();
- window.fleetReceive!({type:'updates',layers:[['car',{...point,svg:getVehicleSvg('car','idle')}]],removed:[]});
+ window.fleetReceive!({type:'updates',layers:[['car',{...point,motorcycleStatus:'idle'}]],removed:[]});
  expect(marker.setIcon).toHaveBeenCalledOnce();
+ expect(marker.setIcon.mock.calls[0][0].html).toContain('#EAB308');
 });
 it('moves existing markers, preserves the route during marker updates, and removes stale layers',()=>{
  const sources=[...mapHtml().matchAll(/<script>([\s\S]*?)<\/script>/g)];

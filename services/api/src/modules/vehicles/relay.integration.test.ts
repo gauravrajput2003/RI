@@ -27,6 +27,7 @@ beforeAll(async()=>{
  CREATE TABLE locations(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),vehicle_id uuid REFERENCES vehicles,device_id uuid REFERENCES devices,latitude double precision,longitude double precision,speed double precision,gps_valid boolean,tracker_timestamp timestamptz,server_received_at timestamptz);`);
  await mock.db.exec(await readFile(new URL('../../../../../database/migrations/028_vehicle_relay_commands.sql',import.meta.url),'utf8'));
  await mock.db.exec(await readFile(new URL('../../../../../database/migrations/031_gt06_relay_dispatch.sql',import.meta.url),'utf8'));
+ await mock.db.exec(await readFile(new URL('../../../../../database/migrations/039_tracker_ignition_observation.sql',import.meta.url),'utf8'));
  for(const name of ['032_relay_wire_evidence.sql','033_relay_probe_heartbeat.sql'])await mock.db.exec(await readFile(new URL('../../../../../database/migrations/'+name,import.meta.url),'utf8'));
  const {authenticate}=await import('../../middleware/auth.js'),{enforceApiPermissions}=await import('../../middleware/permissions.js'),{relayApi}=await import('../../routes/relay.js'),{errorHandler}=await import('../../lib/errors.js');
  app=express();app.use(express.json());app.use('/api/v1',authenticate,enforceApiPermissions,relayApi);app.use(errorHandler);
@@ -84,7 +85,7 @@ it('rejects malformed requests and prevents conflicting commands if one is alrea
 async function ready(){
  await mock.db!.query('UPDATE vehicles SET relay_configured=true WHERE id=$1',[vehicle]);
  await mock.db!.query("UPDATE devices SET relay_profile='CONCOX_GT06_DYD',last_seen_at=now() WHERE id=$1",[device]);
- await mock.db!.query('INSERT INTO device_status(device_id,current_speed,current_ignition,last_heartbeat_at) VALUES($1,0,false,now())',[device]);
+ await mock.db!.query('INSERT INTO device_status(device_id,current_speed,current_ignition,last_heartbeat_at,heartbeat_ignition,heartbeat_ignition_at) VALUES($1,0,false,now(),false,now())',[device]);
  await mock.db!.query('INSERT INTO locations(vehicle_id,device_id,latitude,longitude,speed,gps_valid,tracker_timestamp,server_received_at) VALUES($1,$2,28,76,0,true,now(),now())',[vehicle,device]);
  await mock.db!.query("INSERT INTO tracker_connections(device_id,connection_id,instance_id,protocol,expires_at) VALUES($1,$2,$3,'GT06',now()+interval '30 seconds')",[device,randomUUID(),randomUUID()]);
 }
@@ -112,9 +113,12 @@ it('allows restore with ignition ON and old or unavailable GPS while cut remains
  const probe=(await request(app).get(`/api/v1/vehicles/${vehicle}/relay/probe`).set(auth()).expect(200)).body.data;expect(probe.availability.code).toBe('RELAY_READY');
  expect((await post('unlock').expect(202)).body.data.status).toBe('pending');
 });
-it('allows cut with ignition ON and fresh speed below 20, but rejects 20 or more',async()=>{
- await ready();await mock.db!.query('UPDATE device_status SET current_ignition=true,current_speed=19');await mock.db!.query('UPDATE locations SET speed=19');
- expect((await get()).body.data.canLock).toBe(true);expect((await post('lock').expect(202)).body.data.status).toBe('pending');
+it('blocks lock with ignition on at zero speed and with a stale ignition-off observation',async()=>{
+ await ready();await mock.db!.query('UPDATE device_status SET current_ignition=true');
+ expect((await get()).body.data.canLock).toBe(false);
+ expect((await post('lock').expect(409)).body.data.code).toBe('RELAY_IGNITION_UNSAFE');
+ await mock.db!.query("UPDATE device_status SET current_ignition=false,heartbeat_ignition_at=now()-interval '2 minutes'");
+ expect((await post('lock').expect(409)).body.data.code).toBe('RELAY_IGNITION_UNSAFE');
 });
 it('accepts only scoped unlock probe overrides, captures the connection and never changes the device model',async()=>{
  await ready();

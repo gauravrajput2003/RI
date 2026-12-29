@@ -10,7 +10,7 @@ The API is authoritative. The web app only configures rules and reads persisted 
 | Vehicle Idle | Existing `device_status.state` | State becomes `IDLE` |
 | Vehicle Stopped | Existing `device_status.state` | State becomes `STOPPED` |
 | Vehicle Overspeed | Normalized telemetry `speed` and `vehicles.overspeed_limit` | Speed crosses above the configured limit |
-| Vehicle Unreachable | `devices.last_seen_at` and `NO_SIGNAL_TIMEOUT_MINUTES` | The existing no-signal window expires |
+| Vehicle Unreachable | Latest valid GPS receipt on the current assignment and `NO_SIGNAL_TIMEOUT_MINUTES` | The GPS receipt window expires, even if a heartbeat arrived |
 | Vehicle Online | Committed telemetry after an unreachable state | The next valid packet is persisted |
 | AC On / Off | Normalized `locations.ac` with a supported device capability | Boolean state changes |
 | Door Opened / Closed | Normalized `locations.door` with configured/supported door telemetry | Boolean state changes |

@@ -10,3 +10,14 @@ it('clears historical speed when the server explicitly reports no live speed, wh
   store.upsert('a',{server_received_at:'2026-10-09T04:03:00Z',ignition:true});
   expect(useLiveVehicleStore.getState().byVehicleId.a.speed).toBe(0);
 });
+it('merges status independently from GPS receipt time and preserves the latest coordinates',()=>{
+ const store=useLiveVehicleStore.getState();
+ store.clear();
+ const time=(second:number)=>`2026-12-29T01:00:0${second}Z`;
+ store.upsert('a',{server_received_at:time(2),status_checked_at:time(2),latitude:28,longitude:76,state:'STOPPED',current_speed:0});
+ store.upsert('a',{server_received_at:time(1),status_checked_at:time(3),latitude:29,state:'IDLE',current_speed:null});
+ expect(useLiveVehicleStore.getState().byVehicleId.a).toMatchObject({state:'IDLE',latitude:28,server_received_at:time(2),current_speed:null});
+ store.upsert('a',{server_received_at:time(5),status_checked_at:time(5),state:'MOVING',current_speed:8},true);
+ store.upsert('a',{server_received_at:time(4),status_checked_at:time(4),latitude:28.1,state:'IDLE',current_speed:0});
+ expect(useLiveVehicleStore.getState().byVehicleId.a).toMatchObject({state:'MOVING',latitude:28.1,server_received_at:time(4),current_speed:8});
+});

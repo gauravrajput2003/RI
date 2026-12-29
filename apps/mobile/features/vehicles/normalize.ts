@@ -7,7 +7,7 @@ const nullableNumber = numeric.nullable().optional();
 const activity = { current_charging:z.boolean().nullable().optional(), current_voltage_level:nullableNumber, current_gsm_signal:nullableNumber, current_gps_on:z.boolean().nullable().optional(), status_reported_at:timestamp.nullable().optional(), current_speed:nullableNumber, state: z.enum(['ONLINE','OFFLINE','MOVING','IDLE','STOPPED']).optional(), last_seen_at: timestamp.nullable().optional(), status_checked_at: timestamp.optional(), status_since_at: timestamp.nullable().optional(), offline_at: timestamp.nullable().optional(), unreachable: z.boolean().optional() };
 const locationSchema = z.object({
   ...activity,
-  vehicle_id: z.string().optional(), tracker_timestamp: timestamp.nullable().optional(),
+  vehicle_id: z.string().optional(), status_only:z.boolean().optional(), tracker_timestamp: timestamp.nullable().optional(),
   server_received_at: timestamp, latitude: z.number().min(-90).max(90).nullable().optional(),
   longitude: z.number().min(-180).max(180).nullable().optional(),
   speed: nullableNumber, course: nullableNumber, ignition: z.boolean().nullable().optional(),

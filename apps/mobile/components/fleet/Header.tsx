@@ -1,6 +1,6 @@
 import { useCallback,useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Feather, FontAwesome6, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Feather, FontAwesome6 } from '@expo/vector-icons';
 import { router,useFocusEffect } from 'expo-router';
 
 import { useAccount } from '../../services/api/mobile';
@@ -22,7 +22,7 @@ export function FleetHeader({ title, onSearch }: { title: string; onSearch?(): v
     <Pressable accessibilityRole="button" accessibilityLabel="Open navigation menu" hitSlop={8} onPress={() => setMenu(true)}><Feather name="menu" size={28} color="#111" /></Pressable>
     <View style={styles.heading}><Text style={styles.title}>{title}</Text>{config.demoMode ? <Text style={styles.demo}>DEMO</Text> : null}</View>
     {onSearch ? <Pressable accessibilityRole="button" accessibilityLabel="Search vehicles" onPress={onSearch} style={styles.action}><FontAwesome6 name="magnifying-glass" size={17} color="#111" /></Pressable> : null}
-    {account.data?<Pressable accessibilityRole="button" accessibilityLabel={`Announcements${inbox.data?.unreadCount?`, ${inbox.data.unreadCount} unread`:''}`} style={styles.action} onPress={()=>router.push('/(app)/announcement-center')}><MaterialCommunityIcons name="bullhorn-outline" size={21} color="#111"/>{inbox.data?.unreadCount?<View style={styles.badge}><Text style={styles.badgeText}>{inbox.data.unreadCount}</Text></View>:null}{inbox.isError?<Text style={{color:'#d71920'}}>!</Text>:null}</Pressable>:null}
+    {account.data?<Pressable accessibilityRole="button" accessibilityLabel={`Announcements${inbox.data?.unreadCount?`, ${inbox.data.unreadCount} unread`:''}`} style={styles.action} onPress={()=>router.push('/(app)/announcement-center')}><FontAwesome6 name="bullhorn" solid size={17} color="#111"/>{inbox.data?.unreadCount?<View style={styles.badge}><Text style={styles.badgeText}>{inbox.data.unreadCount}</Text></View>:null}{inbox.isError?<Text style={{color:'#d71920'}}>!</Text>:null}</Pressable>:null}
     <Pressable accessibilityRole="button" accessibilityLabel="Support" style={styles.action} onPress={() => router.push('/(app)/contact')}><FontAwesome6 name="headset" size={18} color="#111" /></Pressable>
   </View>
   <Sheet visible={menu} onClose={() => setMenu(false)} title="Menu">

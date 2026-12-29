@@ -3,6 +3,7 @@ import type { Role } from '../../../../packages/shared-types/src/index';
 export interface MobileAccount {
   id: string; role: Role; permissions: PermissionKey[]; name: string | null;
   username: string | null; email: string; mobile: string | null; avatarUrl: string | null; coins: string | null;
+  address?: string | null;
 }
 export function capabilities(account?: MobileAccount) {
   const allowed = (key: PermissionKey) => Boolean(account && (account.role !== 'ADMIN' || hasEffectivePermission(account.permissions, key)));

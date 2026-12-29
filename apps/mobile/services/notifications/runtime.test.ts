@@ -1,11 +1,11 @@
 import {afterEach,beforeEach,it,expect,vi} from 'vitest';
-const state=vi.hoisted(()=>({disk:new Map<string,string>(),auth:{tokens:{accessToken:'access',refreshToken:'refresh'},sessionKey:'session'},settings:{alertNotification:true,voiceAssistance:true,sound:true,vibration:true},authListener:undefined as undefined|((next:unknown,previous:unknown)=>void),settingsListener:undefined as undefined|((next:unknown,previous:unknown)=>void),received:undefined as undefined|((notification:unknown)=>void),speak:vi.fn(),stop:vi.fn(),vibrate:vi.fn(),put:vi.fn().mockResolvedValue({data:{data:{userId:'client'}}}),unregister:vi.fn().mockResolvedValue(undefined)}));
-vi.mock('react-native',()=>({Platform:{OS:'android'},AppState:{currentState:'active',addEventListener:()=>({remove:vi.fn()})},Vibration:{vibrate:state.vibrate}}));
+const state=vi.hoisted(()=>({disk:new Map<string,string>(),appState:'active',backgroundTask:undefined as undefined|((payload:unknown)=>Promise<void>),auth:{tokens:{accessToken:'access',refreshToken:'refresh'},sessionKey:'session'},settings:{alertNotification:true,voiceAssistance:true,sound:true,vibration:true},authListener:undefined as undefined|((next:unknown,previous:unknown)=>void),settingsListener:undefined as undefined|((next:unknown,previous:unknown)=>void),received:undefined as undefined|((notification:unknown)=>void),speak:vi.fn(),stop:vi.fn(),vibrate:vi.fn(),put:vi.fn().mockResolvedValue({data:{data:{userId:'client'}}}),unregister:vi.fn().mockResolvedValue(undefined)}));
+vi.mock('react-native',()=>({Platform:{OS:'android'},AppState:{get currentState(){return state.appState},addEventListener:()=>({remove:vi.fn()})},Vibration:{vibrate:state.vibrate}}));
 vi.mock('@react-native-async-storage/async-storage',()=>({default:{getItem:async(key:string)=>state.disk.get(key)??null,setItem:async(key:string,value:string)=>{state.disk.set(key,value);},removeItem:async(key:string)=>{state.disk.delete(key);}}}));
 vi.mock('expo-constants',()=>({default:{appOwnership:'standalone',expoConfig:{extra:{eas:{projectId:'project'}}}}}));
 vi.mock('expo-device',()=>({isDevice:true}));
 vi.mock('expo',()=>({requireOptionalNativeModule:()=>null}));
-vi.mock('expo-task-manager',()=>({isTaskDefined:()=>false,defineTask:vi.fn()}));
+vi.mock('expo-task-manager',()=>({isTaskDefined:()=>false,defineTask:(_name:string,task:typeof state.backgroundTask)=>{state.backgroundTask=task}}));
 vi.mock('expo-speech',()=>({speak:state.speak,stop:state.stop}));
 vi.mock('./native',()=>({isNativePushAvailable:()=>true,loadNativeNotifications:()=>({AndroidImportance:{HIGH:4},setNotificationChannelAsync:vi.fn().mockResolvedValue(undefined),getPermissionsAsync:vi.fn().mockResolvedValue({granted:true}),getExpoPushTokenAsync:vi.fn().mockResolvedValue({data:'ExpoPushToken[test]'}),registerTaskAsync:vi.fn().mockResolvedValue(undefined),setNotificationHandler:vi.fn(),addNotificationReceivedListener:(fn:typeof state.received)=>{state.received=fn;return{remove:vi.fn()};},unregisterForNotificationsAsync:state.unregister,dismissAllNotificationsAsync:vi.fn().mockResolvedValue(undefined)})}));
 vi.mock('../api/client',()=>({api:{put:state.put}}));
@@ -20,7 +20,7 @@ vi.mock('./parking-sound',()=>({playParkingAlarm:vi.fn().mockResolvedValue(undef
 import {publishMobileAlert} from './events';
 import {useNotificationStore} from '../../store/notificationStore';
 let stop:(()=>void)|undefined;
-beforeEach(()=>{vi.useFakeTimers();state.disk.clear();vi.clearAllMocks();useNotificationStore.getState().clear();state.auth={tokens:{accessToken:'access',refreshToken:'refresh'},sessionKey:'session'};state.settings={alertNotification:true,voiceAssistance:true,sound:true,vibration:true};});
+beforeEach(()=>{vi.useFakeTimers();state.disk.clear();vi.clearAllMocks();useNotificationStore.getState().clear();state.appState='active';state.auth={tokens:{accessToken:'access',refreshToken:'refresh'},sessionKey:'session'};state.settings={alertNotification:true,voiceAssistance:true,sound:true,vibration:true};});
 afterEach(()=>{stop?.();stop=undefined;vi.useRealTimers();});
 it('registers preferences and speaks a socket/push event once with the real registration',async()=>{
  stop=startNotificationRuntime();await vi.advanceTimersByTimeAsync(500);
@@ -30,6 +30,44 @@ it('registers preferences and speaks a socket/push event once with the real regi
  state.received!({request:{content:{data:{...alert,userId:'client'}}}});await vi.advanceTimersByTimeAsync(1);
  expect(state.speak).toHaveBeenCalledOnce();expect(state.speak.mock.calls[0][0]).toBe('Vehicle A B 1 2 has started.');
  expect(state.vibrate).toHaveBeenCalledOnce();expect(useNotificationStore.getState().alert?.id).toBe('one');
+});
+it('speaks a rapid idle-to-running burst in full, once per transition',async()=>{
+ stop=startNotificationRuntime();await vi.advanceTimersByTimeAsync(500);
+ const base={vehicleId:'bike',vehicleNumber:'AB12',occurredAt:new Date().toISOString()};
+ const idle={...base,id:'idle',eventType:'VEHICLE_IDLE',message:'Vehicle AB12 is idle.'};
+ const running={...base,id:'run',eventType:'VEHICLE_RUNNING',message:'Vehicle AB12 has started.'};
+ publishMobileAlert(idle);publishMobileAlert(running);
+ state.received!({request:{content:{data:{...idle,userId:'client'}}}});
+ state.received!({request:{content:{data:{...running,userId:'client'}}}});
+ await vi.advanceTimersByTimeAsync(1);
+ expect(state.speak).toHaveBeenCalledOnce();
+ expect(state.speak.mock.calls[0][0]).toBe('Vehicle A B 1 2 is idle.');
+ state.speak.mock.calls[0][1].onDone();
+ expect(state.speak.mock.calls.map(call=>call[0])).toEqual(['Vehicle A B 1 2 is idle.','Vehicle A B 1 2 has started.']);
+});
+it('serializes background speech and ignores duplicate deliveries',async()=>{
+ stop=startNotificationRuntime();await vi.advanceTimersByTimeAsync(500);
+ state.appState='background';
+ const base={vehicleId:'bike',userId:'client',voiceOnly:true,vehicleNumber:'AB12',occurredAt:new Date().toISOString()};
+ const idle={...base,id:'idle-bg',eventType:'VEHICLE_IDLE',message:'Vehicle AB12 is idle.'};
+ const running={...base,id:'run-bg',eventType:'VEHICLE_RUNNING',message:'Vehicle AB12 has started.'};
+ const tasks=[idle,idle,running].map(alert=>state.backgroundTask!({data:{data:alert}}));
+ await vi.advanceTimersByTimeAsync(3001);
+ expect(state.speak).toHaveBeenCalledOnce();
+ state.speak.mock.calls[0][1].onDone();
+ await vi.advanceTimersByTimeAsync(1);
+ expect(state.speak.mock.calls.map(call=>call[0])).toEqual(['Vehicle A B 1 2 is idle.','Vehicle A B 1 2 has started.']);
+ state.speak.mock.calls[1][1].onDone();
+ await Promise.all(tasks);
+});
+it('announces a battery disconnection once across socket and push delivery',async()=>{
+ stop=startNotificationRuntime();await vi.advanceTimersByTimeAsync(500);
+ const alert={id:'power',vehicleId:'bike',vehicleNumber:'HR1010',eventType:'BATTERY_DISCONNECTED',message:'Battery disconnected with vehicle number HR1010.',occurredAt:new Date().toISOString()};
+ publishMobileAlert(alert);await vi.advanceTimersByTimeAsync(1);
+ state.received!({request:{content:{data:{...alert,userId:'client'}}}});await vi.advanceTimersByTimeAsync(1);
+ expect(state.speak).toHaveBeenCalledOnce();
+ expect(state.speak.mock.calls[0][0]).toBe('Battery disconnected with vehicle number H R 1 0 1 0.');
+ expect(useNotificationStore.getState().alert?.eventType).toBe('BATTERY_DISCONNECTED');
 });
 it('stops voice immediately and rejects stale events and deliveries for another account',async()=>{
  stop=startNotificationRuntime();await vi.advanceTimersByTimeAsync(500);

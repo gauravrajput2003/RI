@@ -64,8 +64,8 @@ export async function mergeCurrentLocation(client:StateDatabase,deviceId:string,
 export async function mergeHeartbeat(client:StateDatabase,identity:string,at:Date,metadata:Record<string,unknown>,threshold:number) {
   const update=heartbeatState(metadata),terminal=terminalStatusFields(metadata);
   await client.query('UPDATE devices SET last_seen_at=GREATEST(last_seen_at,$2),last_heartbeat_at=GREATEST(last_heartbeat_at,$2),updated_at=now() WHERE identity_type=$1 AND identity_value=$3 AND active=true AND deleted_at IS NULL',['IMEI',at,identity]);
-  return client.query(`INSERT INTO device_status(device_id,state,last_heartbeat_at,current_ignition,current_speed,current_gsm_signal,current_charging,current_voltage_level,current_gps_on,current_relay_cut,status_reported_at,updated_at)
-    SELECT id,$4,$2,$5,$6,$7,$9::boolean,$10::smallint,$11::boolean,$12::boolean,$2,now() FROM devices WHERE identity_type=$1 AND identity_value=$3 AND active=true AND deleted_at IS NULL
+  return client.query(`INSERT INTO device_status(device_id,state,last_heartbeat_at,current_ignition,current_speed,current_gsm_signal,current_charging,current_voltage_level,current_gps_on,current_relay_cut,status_reported_at,updated_at,heartbeat_ignition,heartbeat_ignition_at)
+    SELECT id,$4,$2::timestamptz,$5,$6,$7,$9::boolean,$10::smallint,$11::boolean,$12::boolean,$2::timestamptz,now(),$5,CASE WHEN $5::boolean IS NOT NULL THEN $2::timestamptz END FROM devices WHERE identity_type=$1 AND identity_value=$3 AND active=true AND deleted_at IS NULL
     ON CONFLICT(device_id) DO UPDATE SET state=CASE
       WHEN EXCLUDED.current_ignition IS NULL THEN device_status.state
       WHEN EXCLUDED.current_ignition=false THEN 'STOPPED'
@@ -77,6 +77,9 @@ export async function mergeHeartbeat(client:StateDatabase,identity:string,at:Dat
     current_gsm_signal=COALESCE(EXCLUDED.current_gsm_signal,device_status.current_gsm_signal),
     current_charging=COALESCE(EXCLUDED.current_charging,device_status.current_charging),current_voltage_level=COALESCE(EXCLUDED.current_voltage_level,device_status.current_voltage_level),
     current_gps_on=COALESCE(EXCLUDED.current_gps_on,device_status.current_gps_on),current_relay_cut=COALESCE(EXCLUDED.current_relay_cut,device_status.current_relay_cut),
+    heartbeat_ignition=CASE WHEN EXCLUDED.heartbeat_ignition_at IS NOT NULL
+      AND (device_status.heartbeat_ignition_at IS NULL OR EXCLUDED.heartbeat_ignition_at>device_status.heartbeat_ignition_at) THEN EXCLUDED.heartbeat_ignition ELSE device_status.heartbeat_ignition END,
+    heartbeat_ignition_at=GREATEST(device_status.heartbeat_ignition_at,EXCLUDED.heartbeat_ignition_at),
     status_reported_at=EXCLUDED.status_reported_at,updated_at=now()`,
   ['IMEI',at,identity,update.state,update.ignition,update.speed,update.gsmSignal,threshold,terminal.charging,terminal.voltageLevel,terminal.gpsOn,terminal.relayCut]);
 }

@@ -18,13 +18,13 @@ describe('dashboard vehicle markers',()=>{
   expect(getVehicleStatus({speed:0,ignition:false,lastSeen})).toBe('stopped');
  });
  it('normalizes types, applies the palette and creates centered rotated icons without a box',()=>{
-  for(const [type,width,height] of [['MOTORCYCLE',28,56],['scooter',28,56],['SUV',36,68],['lorry',36,86],['rickshaw',32,58],['unknown',28,56]] as const){
+  for(const [type,width,height,color] of [['MOTORCYCLE',39,52,'#EAB308'],['scooter',28,56,STATUS_COLORS.idle.main],['SUV',36,68,STATUS_COLORS.idle.main],['lorry',36,86,STATUS_COLORS.idle.main],['rickshaw',32,58,STATUS_COLORS.idle.main],['unknown',39,52,'#EAB308']] as const){
    const icon=getVehicleIcon(L,type,'idle',90);
    expect(icon.options.className).toBe('');
    expect(icon.options.iconSize).toEqual([width,height]);
    expect(icon.options.iconAnchor).toEqual([width/2,height/2]);
    expect(icon.options.html).toContain('rotate(90deg)');
-   expect(icon.options.html).toContain(STATUS_COLORS.idle.main);
+   expect(icon.options.html).toContain(color);
    expect(icon.options.html).not.toContain('{{');
   }
   expect(getVehicleSvg('Bike','running')).toBe(getVehicleSvg('motorcycle','RUNNING'));
@@ -32,5 +32,18 @@ describe('dashboard vehicle markers',()=>{
   expect(getVehicleSvg('truck','stopped')).toContain('viewBox="0 0 80 190"');
   expect(getVehicleSvg('auto','unreachable')).toContain(STATUS_COLORS.unreachable.main);
   expect(getVehicleIcon(L,'bike','running',Number.NaN).options.html).toContain('rotate(0deg)');
+ });
+ it('uses stable top-view paint variants across live status colors',()=>{
+  const images=new Set<string>();
+  for(const [status,color] of [['running','#16A34A'],['stopped','#DC2626'],['idle','#EAB308'],['unreachable','#2563EB']] as const){
+   const html=String(getVehicleIcon(L,'motorcycle',status,180).options.html);
+   expect(html).toContain(`data-paint="${color}"`);
+   expect(html).toContain('rotate(180deg)');
+   expect(html).toContain('viewBox="0 0 1086 1448"');
+   expect(html).not.toContain('rotate(90)');
+   images.add(html.match(/href="(data:image\/png;base64,[^"]+)"/)![1]);
+  }
+  expect(images.size).toBe(4);
+  expect(getVehicleIcon(L,'motorcycle','unknown').options.html).toContain('data-paint="#64748B"');
  });
 });

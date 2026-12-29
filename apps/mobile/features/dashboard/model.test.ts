@@ -29,7 +29,9 @@ describe('real dashboard metrics',()=>{
   const now=Date.parse('2026-10-09T04:00:00Z');
   it('shows recorded daily totals and keeps zero values, without inventing fuel',()=>{
     const latest={server_received_at:'2026-10-09T04:00:00Z',today_distance_km:0,today_max_speed:0,status_since_at:'2026-10-09T03:30:00Z'};
-    expect(liveCardExtras(vehicle,latest,undefined,now)).toMatchObject({distance:'0.0 km',maxSpeed:'0 km/h',fuel:'Not available',since:'30 min'});
+    const metrics=liveCardExtras(vehicle,latest,undefined,now);
+    expect(metrics).toMatchObject({distance:'0.0 km',maxSpeed:'0 km/h',since:'30 min'});
+    expect(metrics.fuel).toBeUndefined();
     expect(liveCardExtras(vehicle,{...latest,today_max_speed:67,today_distance_km:2.345},undefined,now)).toMatchObject({distance:'2.3 km',maxSpeed:'67 km/h'});
   });
   it('uses the newest server status and heartbeat sync, not old GPS time',()=>{

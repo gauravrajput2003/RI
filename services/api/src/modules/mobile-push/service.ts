@@ -6,6 +6,7 @@ import {hasPermissionForUser} from '../authorization/permissions.js';
 import {PERMISSIONS} from '@fleet/shared-types';
 import {logger} from '../../lib/logger.js';
 import {env} from '../../config/env.js';
+import {unreachableEventKey,vehicleActivityJoin} from '../vehicles/activity.js';
 
 export function stateAlert(state:string,vehicleNumber:string) {
  const messages:Record<string,string>={MOVING:`Vehicle ${vehicleNumber} has started.`,IDLE:`Vehicle ${vehicleNumber} is idle.`,STOPPED:`Vehicle ${vehicleNumber} has stopped.`};
@@ -30,28 +31,110 @@ export async function recipients(vehicleId:string) {
 
 export async function collectTransitions(emit:(userId:string,payload:Record<string,unknown>)=>void) {
  if(!(await query('SELECT 1 FROM mobile_push_devices WHERE enabled LIMIT 1')).rows.length)return;
- const vehicles=await query<{id:string;vehicle_number:string;state:string;state_since_at:Date|null}>(`SELECT v.id,v.vehicle_number,s.state_since_at,
- CASE WHEN d.last_seen_at IS NULL OR d.last_seen_at<now()-($1::int*interval '1 minute') THEN 'UNREACHABLE' ELSE s.state::text END state
- FROM vehicles v JOIN vehicle_device_assignments a ON a.vehicle_id=v.id AND a.unassigned_at IS NULL AND v.deleted_at IS NULL
- JOIN devices d ON d.id=a.device_id JOIN device_status s ON s.device_id=d.id
- WHERE v.active AND d.active AND s.updated_at>=a.assigned_at`,[env.NO_SIGNAL_TIMEOUT_MINUTES]);
+ const vehicles=await query<{id:string;vehicle_number:string;state:string;state_since_at:Date|null}>(`
+ WITH current_states AS (
+  SELECT v.id,v.vehicle_number,
+    CASE WHEN clock.deadline<=now() THEN 'UNREACHABLE' ELSE COALESCE(activity.activity_state::text,'ONLINE') END state,
+    CASE WHEN clock.deadline<=now() THEN clock.deadline ELSE activity.status_since_at END state_since_at
+  FROM vehicles v ${vehicleActivityJoin}
+  CROSS JOIN LATERAL (SELECT activity.gps_clock_at+($1::int*interval '1 minute') AS deadline) clock
+  WHERE v.active AND v.deleted_at IS NULL AND clock.deadline IS NOT NULL
+ )
+ SELECT c.* FROM current_states c LEFT JOIN mobile_vehicle_transitions t ON t.vehicle_id=c.id
+ WHERE (c.state='UNREACHABLE' AND t.state IS DISTINCT FROM c.state)
+    OR (c.state<>'UNREACHABLE' AND t.state='UNREACHABLE' AND NOT EXISTS(
+      SELECT 1 FROM live_vehicle_status_events e JOIN vehicle_device_assignments a ON a.id=e.assignment_id
+      WHERE a.vehicle_id=c.id AND e.processed_at IS NULL
+    ))`,[env.NO_SIGNAL_TIMEOUT_MINUTES]);
  for(const vehicle of vehicles.rows){
-  const devices=await recipients(vehicle.id);
-  if(!devices.length)continue;
+  const unreachable=vehicle.state==='UNREACHABLE';
+  const devices=unreachable?await recipients(vehicle.id):[];
   const result=await transaction(async client=>{
-   await client.query('INSERT INTO mobile_vehicle_transitions(vehicle_id,state) VALUES($1,$2) ON CONFLICT DO NOTHING',[vehicle.id,vehicle.state]);
+   await client.query('INSERT INTO mobile_vehicle_transitions(vehicle_id,state) VALUES($1,$2) ON CONFLICT DO NOTHING',[vehicle.id,vehicle.state==='UNREACHABLE'?'ONLINE':vehicle.state]);
    const prior=(await client.query<{state:string;sequence:string}>('SELECT state,sequence FROM mobile_vehicle_transitions WHERE vehicle_id=$1 FOR UPDATE',[vehicle.id])).rows[0];
    if(prior.state===vehicle.state)return null;
    const sequence=Number(prior.sequence)+1;
    await client.query('UPDATE mobile_vehicle_transitions SET state=$2,sequence=$3,updated_at=now() WHERE vehicle_id=$1',[vehicle.id,vehicle.state,sequence]);
-   const alert=stateAlert(vehicle.state,vehicle.vehicle_number);
    const targets=devices.filter(device=>vehicle.state_since_at&&+new Date(device.enabled_at)<=+new Date(vehicle.state_since_at));
-   // Reconnection is a baseline, not a fresh start/stop event.
-   if(!alert||!targets.length||!stateAlert(prior.state,vehicle.vehicle_number)||Date.now()-+new Date(vehicle.state_since_at!)>300000)return null;
-   const payload={id:randomUUID(),vehicleId:vehicle.id,vehicleNumber:vehicle.vehicle_number,...alert,occurredAt:new Date(vehicle.state_since_at!).toISOString()};
-   await client.query(`INSERT INTO notification_history(id,vehicle_id,event_type,message,occurred_at,dedup_key,metadata) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,[payload.id,vehicle.id,alert.eventType,alert.message,payload.occurredAt,`mobile:${vehicle.id}:${sequence}`,JSON.stringify({source:'mobile-state-transition'})]);
-   for(const device of targets.filter(device=>device.expo_token))await client.query(`INSERT INTO mobile_push_outbox(event_id,device_id,vehicle_id,sequence,payload) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,[payload.id,device.id,vehicle.id,sequence,JSON.stringify(payload)]);
-   return {payload,users:[...new Set(targets.map(device=>device.user_id))]};
+   if(!unreachable||!targets.length)return null;
+   const payload={id:randomUUID(),vehicleId:vehicle.id,vehicleNumber:vehicle.vehicle_number,eventType:'VEHICLE_UNREACHABLE',
+    message:`Vehicle ${vehicle.vehicle_number} is Unreachable. No GPS data received for ${env.NO_SIGNAL_TIMEOUT_MINUTES} minutes.`,occurredAt:new Date().toISOString()};
+   return queueVehicleAlert(client,'state',sequence,payload,targets,new Date(vehicle.state_since_at!));
+  });
+  if(result)for(const userId of result.users)emit(userId,result.payload);
+ }
+}
+
+type MotionEvent = {
+ id:string; assignment_id:string; vehicle_id:string; vehicle_number:string; deliver:boolean;
+ state:string; previous_state:string; current_speed:number|null; current_ignition:boolean|null; occurred_at:Date;
+};
+export async function collectMotionTransitions(
+ emit:(userId:string,payload:Record<string,unknown>)=>void,
+ publishStatus:(vehicleId:string,payload:Record<string,unknown>)=>Promise<void>=async()=>{},
+) {
+ const pending=await query<{id:string}>('SELECT id FROM live_vehicle_status_events WHERE processed_at IS NULL ORDER BY id LIMIT 50');
+ for(const {id} of pending.rows){
+  const result=await transaction(async client=>{
+   const event=(await client.query<MotionEvent>(`
+    SELECT e.*,v.id AS vehicle_id,v.vehicle_number,
+      a.id=activity.active_assignment_id AND a.unassigned_at IS NULL AND activity.activity_active
+      AND v.deleted_at IS NULL AND activity.gps_clock_at+($2::int*interval '1 minute')>now() AS deliver
+    FROM live_vehicle_status_events e JOIN vehicle_device_assignments a ON a.id=e.assignment_id
+    JOIN vehicles v ON v.id=a.vehicle_id ${vehicleActivityJoin}
+    WHERE e.id=$1 AND e.processed_at IS NULL FOR UPDATE OF e SKIP LOCKED`,[id,env.NO_SIGNAL_TIMEOUT_MINUTES])).rows[0];
+   if(!event)return null;
+   await client.query('UPDATE live_vehicle_status_events SET processed_at=now() WHERE id=$1',[id]);
+   if(!event.deliver||Date.now()-+event.occurred_at>300000)return null;
+   const at=event.occurred_at.toISOString();
+   const status={vehicle_id:event.vehicle_id,state:event.state,ignition:event.current_ignition,current_speed:event.current_speed,
+    status_since_at:at,status_checked_at:at,server_received_at:at,last_seen_at:at,unreachable:false};
+   const reconnected=await client.query(`UPDATE mobile_vehicle_transitions SET state=$2,updated_at=now()
+     WHERE vehicle_id=$1 AND state='UNREACHABLE' RETURNING vehicle_id`,[event.vehicle_id,event.state]);
+   const alert=stateAlert(event.state,event.vehicle_number);
+   if(reconnected.rows.length||!alert||!stateAlert(event.previous_state,event.vehicle_number))return {status,notification:null};
+   const targets=(await recipients(event.vehicle_id)).filter(device=>+new Date(device.enabled_at)<=+event.occurred_at);
+   if(!targets.length)return {status,notification:null};
+   const payload={id:randomUUID(),vehicleId:event.vehicle_id,vehicleNumber:event.vehicle_number,assignmentId:event.assignment_id,...alert,occurredAt:at};
+   return {status,notification:await queueVehicleAlert(client,'motion',event.id,payload,targets)};
+  });
+  if(!result)continue;
+  await publishStatus(result.status.vehicle_id,result.status).catch(error=>logger.warn({err:error},'Live status delivery failed'));
+  if(result.notification)for(const userId of result.notification.users)emit(userId,result.notification.payload);
+ }
+}
+
+async function queueVehicleAlert(client:PoolClient,source:string,sequence:number|string,payload:{id:string;vehicleId:string;eventType:string;message:string;occurredAt:string},targets:Awaited<ReturnType<typeof recipients>>,deadline:Date|null=null){
+ const key=deadline?unreachableEventKey(payload.vehicleId,deadline):`mobile:${source==='state'?'':source+':'}${payload.vehicleId}:${sequence}`;
+ await client.query(`INSERT INTO notification_history(id,vehicle_id,event_type,message,occurred_at,dedup_key,metadata) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,[payload.id,payload.vehicleId,payload.eventType,payload.message,deadline??payload.occurredAt,key,JSON.stringify({source:source==='power'?'tracker-external-power':'mobile-state-transition'})]);
+ if(deadline){
+  const recorded=(await client.query<{id:string}>('SELECT id FROM notification_history WHERE dedup_key=$1',[key])).rows[0];
+  if(recorded)payload.id=recorded.id;
+ }
+ for(const device of targets.filter(device=>device.expo_token))await client.query(`
+  INSERT INTO mobile_push_outbox(event_id,device_id,vehicle_id,source,sequence,payload)
+  VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`,[payload.id,device.id,payload.vehicleId,source,sequence,JSON.stringify(payload)]);
+ return {payload,users:[...new Set(targets.map(device=>device.user_id))]};
+}
+
+export async function collectPowerCuts(emit:(userId:string,payload:Record<string,unknown>)=>void){
+ const events=(await query<{id:string}>('SELECT id FROM tracker_power_cut_events WHERE processed_at IS NULL ORDER BY id LIMIT 50')).rows;
+ for(const pending of events){
+  const result=await transaction(async client=>{
+   const event=(await client.query<{id:string;vehicle_id:string;vehicle_number:string;occurred_at:Date;deliver:boolean}>(`
+    SELECT e.id,v.id AS vehicle_id,v.vehicle_number,e.occurred_at,
+      a.unassigned_at IS NULL AND v.active AND v.deleted_at IS NULL AND d.active AND d.deleted_at IS NULL AS deliver
+    FROM tracker_power_cut_events e JOIN vehicle_device_assignments a ON a.id=e.assignment_id
+    JOIN vehicles v ON v.id=a.vehicle_id JOIN devices d ON d.id=a.device_id
+    WHERE e.id=$1 AND e.processed_at IS NULL FOR UPDATE OF e SKIP LOCKED`,[pending.id])).rows[0];
+   if(!event)return null;
+   await client.query('UPDATE tracker_power_cut_events SET processed_at=now() WHERE id=$1',[event.id]);
+   if(!event.deliver)return null;
+   const at=+event.occurred_at;
+   const targets=Date.now()-at<=300000?(await recipients(event.vehicle_id)).filter(d=>+new Date(d.enabled_at)<=at):[];
+   const payload={id:randomUUID(),vehicleId:event.vehicle_id,vehicleNumber:event.vehicle_number,eventType:'BATTERY_DISCONNECTED',
+    message:`Battery disconnected with vehicle number ${event.vehicle_number}.`,occurredAt:event.occurred_at.toISOString()};
+   return queueVehicleAlert(client,'power',event.id,payload,targets);
   });
   if(result)for(const userId of result.users)emit(userId,result.payload);
  }
@@ -69,10 +152,12 @@ export function pushMessages(device:{expo_token:string|null;platform:string;soun
  const genericSound=`vehicle_${kind}.wav`;
  const plate=String(payload.vehicleNumber??'').replace(/[^A-Za-z0-9]/g,'').slice(0,16).toLowerCase();
  const iosSound=`vehicle-${payload.vehicleId}-${plate}-${String(payload.eventType).toLowerCase()}.caf`;
- const prepared=device.platform==='ios'&&device.voice_vehicles?.includes(String(payload.vehicleId));
- const sound=device.voice?(prepared?iosSound:genericSound):device.sound?'default':undefined;
- const channelId=device.voice?`vehicle-voice-${kind}-${device.vibration?'vibrate':'quiet'}`:`vehicle-alerts-${device.sound?'sound':'silent'}-${device.vibration?'vibrate':'quiet'}`;
- const messages:Record<string,unknown>[]=[{to:device.expo_token,title:'Vehicle alert',body:payload.message,
+ const bundledVoice=device.voice&&['running','idle','stopped'].includes(kind);
+ const prepared=bundledVoice&&device.platform==='ios'&&device.voice_vehicles?.includes(String(payload.vehicleId));
+ const sound=bundledVoice?(prepared?iosSound:genericSound):device.sound?'default':undefined;
+ const channelId=bundledVoice?`vehicle-voice-${kind}-${device.vibration?'vibrate':'quiet'}`:`vehicle-alerts-${device.sound?'sound':'silent'}-${device.vibration?'vibrate':'quiet'}`;
+ const title=payload.eventType==='BATTERY_DISCONNECTED'?`Battery Disconnected – Vehicle ${payload.vehicleNumber}`:payload.eventType==='VEHICLE_UNREACHABLE'?'Vehicle Unreachable':'Vehicle alert';
+ const messages:Record<string,unknown>[]=[{to:device.expo_token,title,body:payload.message,
   data,sound,channelId,priority:'high',ttl:300}];
  // Separate silent headless event enables best-effort Android TTS without
  // sacrificing OS-rendered notification delivery if background JS is delayed.
@@ -84,7 +169,11 @@ let busy=false;
 export async function flushPushOutbox(fetcher:typeof fetch=fetch){
  if(busy)return;busy=true;
  try{
-  const pending=await query<{id:string;vehicle_id:string;device_id:string;payload:Record<string,unknown>;source:string;attempts:number}>(`UPDATE mobile_push_outbox SET next_attempt_at=now()+interval '90 seconds' WHERE id IN (SELECT id FROM mobile_push_outbox WHERE sent_at IS NULL AND cancelled_at IS NULL AND expires_at>now() AND next_attempt_at<=now() ORDER BY next_attempt_at LIMIT 5 FOR UPDATE SKIP LOCKED) RETURNING *`);
+  const pending=await query<{id:string;vehicle_id:string;device_id:string;payload:Record<string,unknown>;source:string;attempts:number}>(`WITH claimed AS (
+    UPDATE mobile_push_outbox SET next_attempt_at=now()+interval '90 seconds'
+    WHERE id IN (SELECT id FROM mobile_push_outbox WHERE sent_at IS NULL AND cancelled_at IS NULL AND expires_at>now() AND next_attempt_at<=now()
+      ORDER BY next_attempt_at,sequence LIMIT 5 FOR UPDATE SKIP LOCKED) RETURNING *)
+    SELECT * FROM claimed ORDER BY payload->>'occurredAt',sequence,id`);
   for(const row of pending.rows){
    const device=(await recipients(row.vehicle_id)).find(item=>item.id===row.device_id);
    if(!device||(row.source==='parking'&&!await parkingReadPermission(device.user_id))){await query('UPDATE mobile_push_outbox SET sent_at=now(),receipt_checked=true WHERE id=$1',[row.id]);continue;}
@@ -100,12 +189,20 @@ export async function flushPushOutbox(fetcher:typeof fetch=fetch){
     await query('UPDATE mobile_push_outbox SET sent_at=now(),ticket_id=$2,last_error=NULL WHERE id=$1',[row.id,tickets[0].id??null]);
     };
     if(row.source==='parking'){if(!await withParkingDelivery(row.payload,deliver))await query("UPDATE mobile_push_outbox SET cancelled_at=now(),last_error='Parking disabled, changed, stale, reassigned or returned inside' WHERE id=$1",[row.id]);}
+    else if(row.source==='motion'&&!(await query(`SELECT 1 FROM vehicle_device_assignments a JOIN devices d ON d.id=a.device_id
+      JOIN vehicles v ON v.id=a.vehicle_id WHERE a.id=$1 AND a.vehicle_id=$2 AND a.unassigned_at IS NULL
+      AND v.active AND v.deleted_at IS NULL AND d.active AND d.deleted_at IS NULL`,[row.payload.assignmentId,row.vehicle_id])).rows.length)
+     await query("UPDATE mobile_push_outbox SET cancelled_at=now(),last_error='Vehicle tracker assignment changed' WHERE id=$1",[row.id]);
     else await deliver();
    }catch{
     await query(`UPDATE mobile_push_outbox SET attempts=attempts+1,last_error='Push transport failed or ticket rejected',next_attempt_at=now()+($2::int*interval '1 second') WHERE id=$1`,[row.id,Math.min(120,5*2**Math.min(row.attempts,5))]);
     logger.warn('Vehicle push delivery deferred');
    }
   }
+ }finally{busy=false;}
+}
+
+export async function checkPushReceipts(fetcher:typeof fetch=fetch){
   const receipts=await query<{id:string;ticket_id:string;device_id:string}>(`SELECT id,ticket_id,device_id FROM mobile_push_outbox WHERE sent_at<now()-interval '15 minutes' AND NOT receipt_checked AND ticket_id IS NOT NULL LIMIT 100`);
   if(receipts.rows.length){
    const response=await fetcher('https://exp.host/--/api/v2/push/getReceipts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:receipts.rows.map(row=>row.ticket_id)}),signal:AbortSignal.timeout(10000)});
@@ -117,5 +214,4 @@ export async function flushPushOutbox(fetcher:typeof fetch=fetch){
     }
    }
   }
- }finally{busy=false;}
 }

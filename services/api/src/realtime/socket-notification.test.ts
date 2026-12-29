@@ -60,6 +60,9 @@ describe('realtime alert isolation',()=>{
   const telemetry:unknown[]=[];allowed.on('vehicle:location',payload=>telemetry.push(payload));
   await publishVehicleLocation(server,'vehicle-a',{speed:20});
   await expect.poll(()=>telemetry).toEqual([{speed:20}]);
+  const statuses:unknown[]=[];allowed.on('vehicle:status',payload=>statuses.push(payload));denied.on('vehicle:status',()=>statuses.push('leaked'));
+  await publishVehicleLocation(server,'vehicle-a',{state:'IDLE'},'vehicle:status');
+  await expect.poll(()=>statuses).toEqual([{state:'IDLE'}]);
   expect(received).toEqual(['allowed:private']);
   const parking:unknown[]=[];allowed.on('parking:changed',payload=>parking.push(payload));denied.on('parking:changed',()=>parking.push('leaked'));
   await publishVehicleParking(server,'vehicle-a',{vehicleId:'vehicle-a',enabled:true});

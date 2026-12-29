@@ -4,4 +4,4 @@ export const exactAge = (timestamp: number | undefined, now = Date.now()) => {
   return Math.floor(seconds / 3600) + 'h ' + Math.floor(seconds % 3600 / 60) + 'm ' + seconds % 60 + 's ago';
 };
 export const relativeTime = (value: string | null | undefined) => exactAge(value ? Date.parse(value) : undefined);
-export const statusLabel = (state: string | undefined) => state ? state[0] + state.slice(1).toLowerCase() : 'Unknown';
+export const statusLabel = (state: string | undefined) => state === 'OFFLINE' ? 'Unreachable' : state ? state[0] + state.slice(1).toLowerCase() : 'Unknown';

@@ -10,7 +10,7 @@ function packet(type:number,body:Buffer){
   const frame=Buffer.concat([Buffer.from([0x78,0x78,body.length+5,type]),body,Buffer.from([0,5,0,0,0x0d,0x0a])]);
   frame.writeUInt16BE(crc16X25(frame.subarray(2,-4)),frame.length-4);return frame;
 }
-const alarm=(terminal:number,voltage:number,gsm:number)=>packet(0x16,Buffer.concat([fixture('location').subarray(4,22),Buffer.from([9,1,0xcc,0,0,1,0,0,1,terminal,voltage,gsm,0,2])]));
+const alarm=(terminal:number,voltage:number,gsm:number,code=0)=>packet(0x16,Buffer.concat([fixture('location').subarray(4,22),Buffer.from([9,1,0xcc,0,0,1,0,0,1,terminal,voltage,gsm,code,2])]));
 describe('GT06 heartbeat 0x13 (vendor vector)',()=>{
   const vector=hex('78 78 0A 13 44 01 04 00 01 00 05 08 45 0D 0A');
   it('is a valid frame whose length byte (0x0A) is not hardcoded',()=>{expect(vector.length).toBe(15);expect(validGt06Frame(vector)).toBe(true);});
@@ -37,6 +37,10 @@ describe('GT06 heartbeat 0x13 (vendor vector)',()=>{
   });
 });
 describe('GT06 alarm 0x16 status block',()=>{
+  it('distinguishes an external power failure from a low battery or relay cut',()=>{
+    expect(decoder.decode(alarm(0x40,4,4,0x02),new Date()).location?.metadata).toMatchObject({powerFailure:true,externalPower:false});
+    expect(decoder.decode(alarm(0xc4,1,4,0x0e),new Date()).location?.metadata).toMatchObject({powerFailure:false,externalPower:true});
+  });
   it('vendor tail terminalInfo=0x65 voltage=6 gsm=4',()=>{
     const {location}=decoder.decode(alarm(0x65,6,4),new Date());
     expect(location?.gsmSignal).toBe(4);

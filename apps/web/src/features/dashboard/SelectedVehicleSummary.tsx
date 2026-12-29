@@ -1,6 +1,7 @@
 import {useState,type ReactNode} from 'react';
 import {AddressAttribution,AddressCaption} from './AddressAttribution';
 import {DataDelayNote} from './DataDelayNote';
+import {LastKnownLocationNote} from './LastKnownLocationNote';
 import {addressCaption,addressText} from '../../lib/address';
 import {Link} from 'react-router-dom';
 import {ChevronDown,ChevronUp,Clock3,Gauge,MoreVertical,MapPinned,Route,X} from 'lucide-react';
@@ -19,7 +20,7 @@ function Metric({icon,label,value,tone}:{icon:ReactNode;label:string;value:React
  return <div className={`summary-metric metric-${tone}`}>{icon}<span>{label}</span><strong>{value}</strong></div>;
 }
 
-export function SelectedVehicleSummary({vehicle,onClose}:{vehicle:FleetVehicle;onClose:()=>void}){
+export function SelectedVehicleSummary({vehicle,now,onClose}:{vehicle:FleetVehicle;now:number;onClose:()=>void}){
  const [expanded,setExpanded]=useState(false),[more,setMore]=useState(false);
  return <section key={vehicle.id} className={`vehicle-summary ${expanded?'expanded':''}`} aria-label={`${vehicle.vehicle_number} details`}>
   <button type="button" className="summary-expand-toggle" aria-label={expanded?'Collapse vehicle details':'Expand vehicle details'} aria-expanded={expanded} onClick={()=>setExpanded(value=>!value)}>{expanded?<ChevronDown/>:<ChevronUp/>}</button>
@@ -27,6 +28,7 @@ export function SelectedVehicleSummary({vehicle,onClose}:{vehicle:FleetVehicle;o
    <strong>{vehicle.vehicle_number}</strong>
    <div className="summary-actions"><PermissionAction permission={PERMISSIONS.playbackView}><Link className="summary-action" to={`/dashboard/playback?vehicleId=${encodeURIComponent(vehicle.id)}`}>History</Link></PermissionAction><button type="button" className="summary-action" onClick={()=>setMore(value=>!value)} aria-expanded={more}>More<MoreVertical/></button><button type="button" className="summary-close" onClick={onClose} aria-label="Close vehicle summary"><X/></button></div>
   </header>
+  <LastKnownLocationNote vehicle={vehicle} now={now}/>
    <div style={{padding:'0 14px'}}><DataDelayNote vehicle={vehicle}/></div>
   <div className="summary-metric-row summary-primary">
    <Metric icon={detailImage('speed.png')} label="Speed" value={speed(vehicle.speed)} tone="orange"/>
