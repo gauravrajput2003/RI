@@ -76,6 +76,7 @@ type MotionEvent = {
 export async function collectMotionTransitions(
  emit:(userId:string,payload:Record<string,unknown>)=>void,
  publishStatus:(vehicleId:string,payload:Record<string,unknown>)=>Promise<void>=async()=>{},
+ publishNotification:(vehicleId:string,payload:Record<string,unknown>)=>Promise<void>=async()=>{},
 ) {
  const pending=await query<{id:string}>('SELECT id FROM live_vehicle_status_events WHERE processed_at IS NULL ORDER BY id LIMIT 50');
  for(const {id} of pending.rows){
@@ -98,13 +99,15 @@ export async function collectMotionTransitions(
    const alert=stateAlert(event.state,event.vehicle_number);
    if(reconnected.rows.length||!alert||!stateAlert(event.previous_state,event.vehicle_number))return {status,notification:null};
    const targets=(await recipients(event.vehicle_id)).filter(device=>+new Date(device.enabled_at)<=+event.occurred_at);
-   if(!targets.length)return {status,notification:null};
    const payload={id:randomUUID(),vehicleId:event.vehicle_id,vehicleNumber:event.vehicle_number,assignmentId:event.assignment_id,...alert,occurredAt:at};
    return {status,notification:await queueVehicleAlert(client,'motion',event.id,payload,targets)};
   });
   if(!result)continue;
   await publishStatus(result.status.vehicle_id,result.status).catch(error=>logger.warn({err:error},'Live status delivery failed'));
-  if(result.notification)for(const userId of result.notification.users)emit(userId,result.notification.payload);
+  if(result.notification){
+   for(const userId of result.notification.users)emit(userId,result.notification.payload);
+   await publishNotification(result.status.vehicle_id,result.notification.payload).catch(error=>logger.warn({err:error},'Live motion notification delivery failed'));
+  }
  }
 }
 

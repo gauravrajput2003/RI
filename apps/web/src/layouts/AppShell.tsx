@@ -3,15 +3,15 @@ import {Outlet,useLocation,useNavigate} from 'react-router-dom';
 import {PermissionNavLink as NavLink,visibleNavigationGroup} from '../features/permissions/navigation';
 import {usePermissions} from '../lib/permissions';
 import {PERMISSIONS} from '../../../../packages/shared-types/src/permissions';
-import {Bell,ChevronDown,Contact,Database,Expand,Grid2X2,Home,LogOut,Menu,PanelLeftClose,Shrink,X} from 'lucide-react';
+import {ChevronDown,Contact,Database,Expand,Grid2X2,Home,LogOut,Menu,PanelLeftClose,Shrink,X} from 'lucide-react';
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome';
 import {faBell,faCar,faChartPie,faCircleDot,faDrawPolygon,faGaugeHigh,faUsersGear,faUserTie,faSimCard,faSatelliteDish} from '@fortawesome/free-solid-svg-icons';
 import {faCircle} from '@fortawesome/free-regular-svg-icons';
 import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
-import {io} from 'socket.io-client';
+import {LiveNotifications} from '../features/alerts/LiveNotifications';
 import {api} from '../services/api/client';import type {AccountSummary,Envelope} from '../types';
 import riLogo from '../../../mobile/assets/loginlogo.png';
-import {claims,getTokens,setTokens} from '../lib/auth';
+import {claims,setTokens} from '../lib/auth';
 import './AppShell.css';
 import '../features/alerts/alerts.css';
 import {PageFilterContext} from '../features/shell/pageFilterContext';
@@ -30,7 +30,6 @@ export function AppShell(){
  const [dismissed,setDismissed]=useState<string[]>([]);const announcements=useQuery({queryKey:['active-announcements'],enabled:access.hasPermission(PERMISSIONS.announcementView),queryFn:async()=>(await api.get<Envelope<Array<{id:string;title:string;bodyHtml:string;messageType?:'TEXT'|'IMAGE';imageUrl?:string|null;dontShowAgain:boolean}>>>('/announcements/current')).data.data,staleTime:60000});const dismiss=useMutation({mutationFn:(id:string)=>api.post(`/announcements/${id}/dismiss`),onSuccess:()=>void queryCache.invalidateQueries({queryKey:['active-announcements']})});
  const userId=claims()?.id;
  const account=useQuery({queryKey:['account-summary',userId],enabled:!!userId&&access.hasPermission(PERMISSIONS.profileView),queryFn:async()=>(await api.get<Envelope<AccountSummary>>('/account-summary')).data.data,staleTime:10000,refetchInterval:10000});
- const [liveNotification,setLiveNotification]=useState<{id:string;message:string}|null>(null);useEffect(()=>{const token=getTokens()?.accessToken;if(!token)return;const base=(import.meta.env.VITE_SOCKET_URL||import.meta.env.VITE_API_URL||'http://localhost:3000').replace(/\/api\/v1\/?$/,'');const socket=io(base,{auth:{token},transports:['websocket']});socket.on('notification:new',(payload:{id?:string;message?:string})=>{if(payload.id&&payload.message)setLiveNotification({id:payload.id,message:payload.message})});return()=>{socket.disconnect()}},[]);
  const role=access.role,close=()=>setOpen(false);
  useEffect(()=>{setFilterOpen(!window.matchMedia?.('(max-width: 1023px)').matches&&['/reports/distance','/reports/ac','/reports/packet','/reports/travel-summary','/reports/daily-trip-summary','/reports/status','/reports/idle','/reports/running','/reports/stoppage','/reports/overspeed','/reports/unreachable'].includes(location.pathname));setCoinsOpen(false)},[location.pathname]);
  useEffect(()=>{const update=()=>setFullscreen(Boolean(document.fullscreenElement));document.addEventListener('fullscreenchange',update);return()=>document.removeEventListener('fullscreenchange',update)},[]);
@@ -41,6 +40,7 @@ export function AppShell(){
  const filterController={open:filterOpen,setOpen:setFilterOpen,toggle:()=>setFilterOpen(value=>!value),close:()=>setFilterOpen(false)};
  return <PageFilterContext.Provider value={filterController}><div className={`app-frame ${collapsed&&!compact?'sidebar-collapsed':''} ${filterOpen?'page-filter-visible':''}`}>
   <header className="topbar"><div className="brand"><img className="brand-logo" src={riLogo} alt="RI logo"/><strong>RI</strong></div><button className="icon-button desktop-collapse" onClick={()=>setCollapsed(value=>!value)} aria-label="Toggle sidebar"><PanelLeftClose/></button><button className="icon-button mobile-menu" onClick={()=>setOpen(value=>!value)} aria-label="Open navigation" aria-expanded={open} aria-controls="workspace-navigation"><Menu/></button><nav className="top-links"><NavLink to="/dashboard"><Home/>Home</NavLink><span className="flex items-center gap-2 px-3 py-2 text-sm text-slate-200" title="Contact details are not configured"><Contact/>Contact</span></nav><div className="top-actions">
+   {access.hasPermission(PERMISSIONS.notificationsView)&&<LiveNotifications key={userId}/>}
    <button className="header-tool" onClick={()=>setCoinsOpen(value=>!value)} aria-label="Coins" aria-expanded={coinsOpen} title="Coins"><Database/></button>
    <button className="header-tool" onClick={toggleFullscreen} aria-label={fullscreen?'Exit fullscreen':'Enter fullscreen'} title={fullscreen?'Exit fullscreen':'Fullscreen'}>{fullscreen?<Shrink/>:<Expand/>}</button>
    <button className="header-tool" onClick={signOut} aria-label="Sign out" title="Sign out"><LogOut/></button>
@@ -54,6 +54,6 @@ export function AppShell(){
    {visibleNavigationGroup('Alert',access.hasPermission)&&<><button type="button" className={`nav-group-title ${onAlerts?'section-active':''}`} onClick={()=>setAlertsOpen(value=>!value)} aria-expanded={alertsOpen}><FontAwesomeIcon className="sidebar-fa-icon" icon={faBell}/><span>Alert</span><ChevronDown className={alertsOpen?'nav-chevron open':'nav-chevron'}/></button>{alertsOpen&&<div className="nav-children"><NavLink to="/alerts" end onClick={close}><ChildCircle/><span>Configure Alert</span></NavLink><NavLink to="/alerts/notifications" onClick={close}><ChildCircle/><span>Notifications History</span></NavLink><NavLink to="/alerts/announcements" onClick={close}><ChildCircle/><span>Announcement</span></NavLink></div>}</>}
    {role==='SUPER_ADMIN'&&<NavLink to="/admin/device-lookup" onClick={close}><FontAwesomeIcon className="sidebar-fa-icon" icon={faSimCard}/><span>GPS / SIM Lookup</span></NavLink>}{(role==='SUPER_ADMIN'||(role==='ADMIN'&&access.hasPermission(PERMISSIONS.packetHealthView)))&&<NavLink to="/admin/packet-health" onClick={close}><FontAwesomeIcon className="sidebar-fa-icon" icon={faSatelliteDish}/><span>Packet Health</span></NavLink>}
    {role==='SUPER_ADMIN'&&<NavLink to="/super-admin/permissions" onClick={close}><FontAwesomeIcon className="sidebar-fa-icon" icon={faUsersGear}/><span>Permission Management</span></NavLink>}<NavLink to="/geofences" onClick={close}><FontAwesomeIcon className="sidebar-fa-icon" icon={faDrawPolygon}/><span>Geofence</span></NavLink>
-  </nav></aside>{open&&<button className="sidebar-scrim" onClick={close} aria-label="Close navigation"/>}<main className="main-content">{liveNotification&&<aside className="live-alert-toast" role="status"><Bell/><span>{liveNotification.message}</span><button aria-label="Dismiss notification" onClick={()=>setLiveNotification(null)}><X/></button></aside>}{announcements.data?.filter(item=>!dismissed.includes(item.id)).map(item=><aside className="announcement-banner" key={item.id}><div><strong>{item.title}</strong>{item.messageType==='IMAGE'?(item.imageUrl?<img src={item.imageUrl} alt={item.title} onError={event=>{event.currentTarget.replaceWith(document.createTextNode('Image unavailable'))}}/>:<span>Image unavailable</span>):<div dangerouslySetInnerHTML={{__html:item.bodyHtml}}/>}</div><button aria-label="Dismiss announcement" onClick={()=>{setDismissed(ids=>[...ids,item.id]);if(item.dontShowAgain)dismiss.mutate(item.id)}}><X/></button></aside>)}<Outlet/></main>
+  </nav></aside>{open&&<button className="sidebar-scrim" onClick={close} aria-label="Close navigation"/>}<main className="main-content">{announcements.data?.filter(item=>!dismissed.includes(item.id)).map(item=><aside className="announcement-banner" key={item.id}><div><strong>{item.title}</strong>{item.messageType==='IMAGE'?(item.imageUrl?<img src={item.imageUrl} alt={item.title} onError={event=>{event.currentTarget.replaceWith(document.createTextNode('Image unavailable'))}}/>:<span>Image unavailable</span>):<div dangerouslySetInnerHTML={{__html:item.bodyHtml}}/>}</div><button aria-label="Dismiss announcement" onClick={()=>{setDismissed(ids=>[...ids,item.id]);if(item.dontShowAgain)dismiss.mutate(item.id)}}><X/></button></aside>)}<Outlet/></main>
  </div></PageFilterContext.Provider>
 }

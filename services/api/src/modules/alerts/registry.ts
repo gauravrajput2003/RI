@@ -17,3 +17,4 @@ export const ALERT_EVENTS=[
 export type AlertEventType=typeof ALERT_EVENTS[number]['type'];
 export const alertEventTypes=ALERT_EVENTS.map(event=>event.type) as [AlertEventType,...AlertEventType[]];
 export const isAlertEventType=(value:string):value is AlertEventType=>ALERT_EVENTS.some(event=>event.type===value);
+export const isMotionAlert=(value:unknown)=>value==='VEHICLE_RUNNING'||value==='VEHICLE_IDLE'||value==='VEHICLE_STOPPED';

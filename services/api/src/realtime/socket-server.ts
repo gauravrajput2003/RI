@@ -1,6 +1,7 @@
 import type {Server,Socket} from 'socket.io';
 import {socketPrincipal} from './socket-auth.js';
 import {createRoomAuthorizer,type SocketPrincipal,type VehicleAuthorizer} from './authorization.js';
+import {isMotionAlert} from '../modules/alerts/registry.js';
 
 type Authenticator=(socket:Socket)=>SocketPrincipal;
 const authorizers = new WeakMap<Server, VehicleAuthorizer>();
@@ -38,11 +39,12 @@ export async function publishVehicleLocation(io:Server,vehicleId:string,payload:
 }
 export async function publishVehicleNotification(io:Server,vehicleId:string,payload:Record<string,unknown>):Promise<void>{
   const authorizer=authorizers.get(io);if(!authorizer)return;
-  // Parking must also reach sessions opened before the vehicle was registered.
+  // Parking and motion must also reach sessions opened before vehicle registration.
   // Candidate user rooms are current; authorization is still checked per socket.
-  for(const socket of await vehicleCandidates(io,authorizer,vehicleId,String(payload.eventType).startsWith('PARKING_'))){
+  const motion=isMotionAlert(payload.eventType);
+  for(const socket of await vehicleCandidates(io,authorizer,vehicleId,motion||String(payload.eventType).startsWith('PARKING_'))){
     const principal=socket.data.principal as SocketPrincipal|undefined;
-    try{if(principal&&await sessionAllowed(authorizer,principal)&&await authorizer.canAccessVehicle(principal.id,vehicleId)){if(!authorizer.canReceiveNotifications||await authorizer.canReceiveNotifications(principal.id,vehicleId))socket.emit('notification:new',payload)}else await socket.leave(`vehicle:${vehicleId}`)}catch{await socket.leave(`vehicle:${vehicleId}`)}
+    try{if(principal&&await sessionAllowed(authorizer,principal)&&await authorizer.canAccessVehicle(principal.id,vehicleId)){if(!authorizer.canReceiveNotifications||await authorizer.canReceiveNotifications(principal.id,motion?undefined:vehicleId))socket.emit('notification:new',payload)}else await socket.leave(`vehicle:${vehicleId}`)}catch{await socket.leave(`vehicle:${vehicleId}`)}
   }
 }
 export async function publishUserNotification(io:Server,userId:string,payload:Record<string,unknown>):Promise<void>{const authorizer=authorizers.get(io);if(!authorizer)return;if(authorizer.canReceiveNotifications&&!await authorizer.canReceiveNotifications(userId))return;for(const socket of await io.in(`user:${userId}`).fetchSockets()){if(await sessionAllowed(authorizer,socket.data.principal))socket.emit('notification:new',payload)}}

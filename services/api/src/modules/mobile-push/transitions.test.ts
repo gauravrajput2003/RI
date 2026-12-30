@@ -51,17 +51,21 @@ it('publishes every committed transition from a burst in order and ignores repea
  expect((await state.db!.query('SELECT * FROM mobile_push_outbox')).rows).toHaveLength(3);
  expect((await state.db!.query('SELECT * FROM notification_history')).rows).toHaveLength(3);
 });
-it('publishes map status without voice registration and skips events from a released assignment',async()=>{
- const emit=vi.fn(),publish=vi.fn().mockResolvedValue(undefined);
+it('publishes status and browser alerts without mobile registration and skips events from a released assignment',async()=>{
+ const emit=vi.fn(),publish=vi.fn().mockResolvedValue(undefined),notify=vi.fn().mockResolvedValue(undefined);
  await state.db!.query('DELETE FROM mobile_push_devices');
  await state.db!.query("UPDATE device_status SET state='IDLE',current_ignition=true");
- await collectMotionTransitions(emit,publish);
+ await collectMotionTransitions(emit,publish,notify);
  expect(publish).toHaveBeenCalledWith(vehicle,expect.objectContaining({state:'IDLE',ignition:true}));
+ expect(notify).toHaveBeenCalledWith(vehicle,expect.objectContaining({eventType:'VEHICLE_IDLE',message:'Vehicle TEST-42 is idle.'}));
+ expect((await state.db!.query('SELECT event_type FROM notification_history')).rows).toEqual([{event_type:'VEHICLE_IDLE'}]);
+ expect((await state.db!.query('SELECT id FROM mobile_push_outbox')).rows).toHaveLength(0);
  expect(emit).not.toHaveBeenCalled();
  await state.db!.query("UPDATE device_status SET state='MOVING'");
  await state.db!.query('UPDATE vehicle_device_assignments SET unassigned_at=now()');
- await collectMotionTransitions(emit,publish);
+ await collectMotionTransitions(emit,publish,notify);
  expect(publish).toHaveBeenCalledOnce();
+ expect(notify).toHaveBeenCalledOnce();
 });
 it('rechecks logout before sending queued pushes',async()=>{
  await collectTransitions(()=>{});

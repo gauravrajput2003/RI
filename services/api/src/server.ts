@@ -12,6 +12,7 @@ import { vehicleAuthorizer } from './realtime/vehicle-authorizer.js';
 import { publishVehicleLocation,publishVehicleNotification,publishUserNotification } from './realtime/socket-server.js';
 import { publishedVehicleActivity } from './modules/vehicles/repository.js';
 import {processVehicleTelemetry,processUnreachableVehicles,type TelemetryAlertInput} from './modules/alerts/engine.js';
+import {isMotionAlert} from './modules/alerts/registry.js';
 import {processSubscriptionAlerts} from './modules/alerts/subscriptions.js';
 import {displayedAddresses} from './modules/cellular/service.js';
 import {checkPushReceipts,collectMotionTransitions,collectPowerCuts,collectTransitions,flushPushOutbox} from './modules/mobile-push/service.js';
@@ -20,7 +21,7 @@ const server=createServer(app); export const io=new Server(server,{cors:{origin:
 configureSockets(io,vehicleAuthorizer);
 app.locals.publishVehicleLocation=async(vehicleId:string,payload:Record<string,unknown>)=>{
   const activity=(await publishedVehicleActivity(vehicleId)).rows[0];
-  if(activity){const combined:Record<string,unknown>={...payload,...activity,ignition:payload.ignition??(activity as typeof activity & {current_ignition?:boolean|null}).current_ignition??null,fleet_status:activity.state==='MOVING'?'RUNNING':activity.state};const published=env.ADDRESS_SOURCE==='cell'?(await displayedAddresses([combined]))[0]:combined;await publishVehicleLocation(io,vehicleId,published);for(const notification of await processVehicleTelemetry(vehicleId,combined as TelemetryAlertInput))await publishVehicleNotification(io,vehicleId,notification as unknown as Record<string,unknown>)}
+  if(activity){const combined:Record<string,unknown>={...payload,...activity,ignition:payload.ignition??(activity as typeof activity & {current_ignition?:boolean|null}).current_ignition??null,fleet_status:activity.state==='MOVING'?'RUNNING':activity.state};const published=env.ADDRESS_SOURCE==='cell'?(await displayedAddresses([combined]))[0]:combined;await publishVehicleLocation(io,vehicleId,published);for(const notification of await processVehicleTelemetry(vehicleId,combined as TelemetryAlertInput))if(!isMotionAlert(notification.eventType))await publishVehicleNotification(io,vehicleId,notification as unknown as Record<string,unknown>)}
 };
 app.locals.publishParkingState=(vehicleId:string,payload:Record<string,unknown>)=>publishVehicleParking(io,vehicleId,payload);
 const unreachableSweep=setInterval(()=>{void processUnreachableVehicles().then(async notifications=>{for(const notification of notifications)await publishVehicleNotification(io,notification.vehicleId,notification as unknown as Record<string,unknown>)}).catch(error=>logger.error({err:error},'unreachable alert sweep failed'))},60_000);unreachableSweep.unref();
@@ -30,7 +31,7 @@ let motionBusy=false;
 const motionSweep=setInterval(()=>{
  if(motionBusy)return;
  motionBusy=true;
- void collectMotionTransitions(emitMobileAlert,(id,payload)=>publishVehicleLocation(io,id,payload,'vehicle:status'))
+ void collectMotionTransitions(emitMobileAlert,(id,payload)=>publishVehicleLocation(io,id,payload,'vehicle:status'),(id,payload)=>publishVehicleNotification(io,id,payload))
   .catch(error=>logger.error({err:error},'live motion collection failed')).finally(()=>{motionBusy=false});
 },500);motionSweep.unref();
 const pushSweep=setInterval(()=>{void flushPushOutbox().catch(error=>logger.error({err:error},'mobile push delivery failed'));},1000);pushSweep.unref();

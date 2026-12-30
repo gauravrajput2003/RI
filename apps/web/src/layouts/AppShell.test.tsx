@@ -1,17 +1,17 @@
 import '@testing-library/jest-dom/vitest';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {MemoryRouter,Route,Routes} from 'react-router-dom';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {AppShell} from './AppShell';
 import {PageFilterDrawer} from '../features/shell/PageFilterDrawer';
-const mocks=vi.hoisted(()=>({role:'ADMIN',allowed:false}));
+const mocks=vi.hoisted(()=>({role:'ADMIN',allowed:false,token:'',io:vi.fn()}));
 vi.mock('../lib/permissions',()=>({usePermissions:()=>({role:mocks.role,ready:true,hasPermission:(key:string)=>key!=='packet_health.view'||mocks.role==='SUPER_ADMIN'||mocks.allowed})}));
-vi.mock('../lib/auth',()=>({claims:()=>({id:'actor',role:mocks.role}),getTokens:()=>null,setTokens:vi.fn()}));
-beforeEach(()=>{mocks.role='ADMIN';mocks.allowed=false});
-vi.mock('socket.io-client',()=>({io:()=>({on:vi.fn(),disconnect:vi.fn()})}));
+vi.mock('../lib/auth',()=>({claims:()=>({id:'actor',role:mocks.role}),getTokens:()=>mocks.token?{accessToken:mocks.token}:null,setTokens:vi.fn()}));
+beforeEach(()=>{mocks.role='ADMIN';mocks.allowed=false;mocks.token='';mocks.io.mockReset()});
+vi.mock('socket.io-client',()=>({io:mocks.io}));
 vi.mock('../services/api/client',()=>({api:{get:vi.fn(async(url:string)=>url==='/account-summary'?{data:{data:{name:'RI Operator',email:'operator@test.local',coins:12,can_view_packet_health:mocks.allowed}}}:{data:{data:[]}}),post:vi.fn()}}));
-afterEach(cleanup);
+afterEach(()=>{cleanup();vi.unstubAllGlobals()});
 it('toggles the Dashboard and Playback child navigation',()=>{
  const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/dashboard']}><Routes><Route element={<AppShell/>}><Route path="/dashboard" element={<><div>Dashboard page</div><PageFilterDrawer title="Client"><label>Client<input placeholder="Select Client"/></label></PageFilterDrawer></>}/></Route></Routes></MemoryRouter></QueryClientProvider>);
@@ -37,4 +37,31 @@ it('uses the SIM-card and satellite-dish icons for super-admin diagnostics',()=>
  mocks.role='SUPER_ADMIN';render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><AppShell/></MemoryRouter></QueryClientProvider>);
  expect(screen.getByRole('link',{name:'GPS / SIM Lookup'}).querySelector('svg')).toHaveAttribute('data-icon','sim-card');
  expect(screen.getByRole('link',{name:'Packet Health'}).querySelector('svg')).toHaveAttribute('data-icon','satellite-dish');
+});
+
+it('shows live vehicle transitions once, speaks after opt-in, and reconnects with the refreshed token',()=>{
+ mocks.token='first';
+ const sockets=[{on:vi.fn(),off:vi.fn(),disconnect:vi.fn()},{on:vi.fn(),off:vi.fn(),disconnect:vi.fn()}];
+ mocks.io.mockReturnValueOnce(sockets[0]).mockReturnValueOnce(sockets[1]);
+ const speak=vi.fn(),cancel=vi.fn();
+ vi.stubGlobal('speechSynthesis',{speak,cancel});
+ vi.stubGlobal('SpeechSynthesisUtterance',function(this:{text:string},text:string){this.text=text});
+ render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><AppShell/></MemoryRouter></QueryClientProvider>);
+ const idle={id:'idle',vehicleNumber:'HRTY6789',eventType:'VEHICLE_IDLE',message:'Vehicle HRTY6789 is idle.'};
+ const receive=sockets[0].on.mock.calls[0][1];
+ act(()=>receive(idle));
+ expect(screen.getByText(idle.message)).toBeVisible();
+ expect(speak).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'Notifications, new alerts'}));
+ fireEvent.click(screen.getByRole('button',{name:'Voice alerts'}));
+ act(()=>{mocks.token='rotated';window.dispatchEvent(new Event('fleet-session'))});
+ expect(sockets[0].disconnect).toHaveBeenCalledOnce();
+ expect(mocks.io).toHaveBeenLastCalledWith(expect.any(String),expect.objectContaining({auth:{token:'rotated'}}));
+ const stopped={...idle,id:'stop',eventType:'VEHICLE_STOPPED',message:'Vehicle HRTY6789 has stopped.'};
+ const receiveAfterRefresh=sockets[1].on.mock.calls[0][1];
+ act(()=>{receiveAfterRefresh(stopped);receiveAfterRefresh(stopped)});
+ const panel=screen.getByRole('region',{name:'Recent notifications'});
+ expect(within(panel).getByText(stopped.message)).toBeVisible();
+ expect(within(panel).getAllByRole('listitem')).toHaveLength(2);
+ expect(speak.mock.calls.map(call=>call[0].text)).toEqual(['Vehicle voice alerts enabled.','Vehicle H R T Y 6 7 8 9 has stopped.']);
 });

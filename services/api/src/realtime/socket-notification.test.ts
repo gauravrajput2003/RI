@@ -7,6 +7,26 @@ import {configureSockets,publishVehicleNotification,publishUserNotification,publ
 let http:HttpServer|undefined,server:Server|undefined,sockets:Socket[]=[];
 afterEach(async()=>{for(const socket of sockets)socket.close();sockets=[];await server?.close();await new Promise<void>(resolve=>http?.close(()=>resolve()))});
 describe('realtime alert isolation',()=>{
+ it('delivers motion alerts to authorized browser sessions without using the mobile vehicle mute',async()=>{
+  http=createServer();server=new Server(http);
+  configureSockets(server,{
+   canAccessVehicle:async user=>user!=='outsider',
+   authorizedVehicleIds:async()=>[],
+   vehicleRecipientIds:async()=>['owner','outsider','without-notifications'],
+   canReceiveNotifications:async(user,vehicleId)=>user==='owner'&&vehicleId===undefined,
+  },socket=>({id:String(socket.handshake.auth.id),role:'CLIENT'}));
+  await new Promise<void>(resolve=>http!.listen(0,resolve));
+  const {port}=http.address() as {port:number};
+  const received:string[]=[];
+  await Promise.all(['owner','outsider','without-notifications'].map(id=>{
+   const socket=io(`http://127.0.0.1:${port}`,{auth:{id}});sockets.push(socket);
+   socket.on('notification:new',payload=>received.push(`${id}:${payload.message}`));
+   return new Promise<void>(resolve=>socket.once('connect',resolve));
+  }));
+  await expect.poll(async()=> (await server!.in(['user:owner','user:outsider','user:without-notifications']).fetchSockets()).length).toBe(3);
+  await publishVehicleNotification(server,'bike',{id:'one',eventType:'VEHICLE_RUNNING',message:'Vehicle HRTY6789 has started.'});
+  await expect.poll(()=>received).toEqual(['owner:Vehicle HRTY6789 has started.']);
+ });
  it('delivers parking movement and repeated reminders to sessions connected before vehicle registration',async()=>{
   let vehicleRegistered=false,notificationsAllowed=true;
   http=createServer();server=new Server(http);
