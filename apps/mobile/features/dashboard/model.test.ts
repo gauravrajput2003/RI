@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { demoLocations, demoVehicles } from '../demo/data';
-import { demoCardExtras, liveCardExtras, fleetFilters, matchesFilter, visibleVehicles } from './model';
+import { demoCardExtras, fuelUsed, liveCardExtras, fleetFilters, matchesFilter, visibleVehicles } from './model';
 import { searchReports } from '../reports/catalog';
 
 describe('dashboard preview models', () => {
@@ -31,7 +31,9 @@ describe('real dashboard metrics',()=>{
     const latest={server_received_at:'2026-10-09T04:00:00Z',today_distance_km:0,today_max_speed:0,status_since_at:'2026-10-09T03:30:00Z'};
     const metrics=liveCardExtras(vehicle,latest,undefined,now);
     expect(metrics).toMatchObject({distance:'0.0 km',maxSpeed:'0 km/h',since:'30 min'});
-    expect(metrics.fuel).toBeUndefined();
+    expect(metrics.fuel).toBe('--');
+    expect(liveCardExtras({...vehicle,mileage:45},{...latest,today_distance_km:16.2},undefined,now).fuel).toBe('0.36 L');
+    expect(liveCardExtras({...vehicle,mileage:45},latest,undefined,now).fuel).toBe('0.00 L');
     expect(liveCardExtras(vehicle,{...latest,today_max_speed:67,today_distance_km:2.345},undefined,now)).toMatchObject({distance:'2.3 km',maxSpeed:'67 km/h'});
   });
   it('uses the newest server status and heartbeat sync, not old GPS time',()=>{
@@ -42,5 +44,17 @@ describe('real dashboard metrics',()=>{
   });
   it('does not use lifetime odometer or pretend an unknown transition time is known',()=>{
     expect(liveCardExtras(vehicle,undefined,undefined,now)).toMatchObject({distance:'0.0 km',maxSpeed:'0 km/h',since:'Not available'});
+  });
+});
+
+describe('fuelUsed', () => {
+  it('divides distance by mileage with 2 decimals', () => {
+    expect(fuelUsed(16.2, 45)).toBe('0.36 L');
+    expect(fuelUsed(16.2, '45')).toBe('0.36 L');
+    expect(fuelUsed(0, 45)).toBe('0.00 L');
+  });
+  it('shows -- for missing or invalid mileage and never NaN/Infinity', () => {
+    for (const bad of [null, undefined, 0, -1, NaN, 'abc', '', Infinity]) expect(fuelUsed(10, bad)).toBe('--');
+    expect(fuelUsed(NaN, 45)).toBe('0.00 L');
   });
 });

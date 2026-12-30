@@ -7,6 +7,7 @@ import { MetricIcon, type MetricIconKind } from './MetricIcon';
 import { stateForVehicle, currentSpeedForVehicle, terminalIndicators } from '../../features/vehicles/status';
 import { statusLabel } from '../../utils/format';
 import { VehicleIcon } from './VehicleIcon';
+import { SatelliteIcon } from './SatelliteIcon';
 import { addressCaption, addressLine, vehicleAddress } from '../../features/vehicles/addressLine';
 function Metric({ label, value, icon }: { label: string; value?: string; icon: MetricIconKind }) {
   return <View style={styles.metric}><View style={styles.metricIcon}><MetricIcon kind={icon} /></View><View style={styles.metricText}><Text style={styles.metricLabel}>{label}</Text>{value ? <Text style={styles.metricValue}>{value}</Text> : null}</View></View>;
@@ -32,7 +33,7 @@ export const BikeCard = memo(function BikeCard({ vehicle, live, lastSaved, extra
     <View style={styles.indicators}>
       <MaterialCommunityIcons name="snowflake" size={21} color="#c5c8ca" />
       <MaterialCommunityIcons name="key" size={24} color={live?.ignition ? '#23ad12' : '#ff123b'} />
-      <View style={styles.gps}><MaterialCommunityIcons name="crosshairs-gps" size={23} color="#151515" /><Text style={styles.gpsCount}>{live?.satellites ?? '—'}</Text></View>
+      <SatelliteIcon count={live?.satellites} />
       <MaterialCommunityIcons name="battery" size={28} style={{ transform: [{ rotate: '90deg' }] }} color={indicators.battery} />
       <MaterialCommunityIcons name={indicators.signal.name} size={24} color={indicators.signal.color} />
     </View>
@@ -48,6 +49,5 @@ const styles = StyleSheet.create({
   metric: { width: '48%', minHeight: 36, flexDirection: 'row', borderWidth: 1, borderColor: '#f0f0f2', borderRadius: 5, paddingHorizontal: 3, paddingVertical: 3, gap: 4, alignItems: 'flex-start' },
   metricIcon: { borderWidth: 1, borderColor: '#efeff1', borderRadius: 4, padding: 1 }, metricText: { flex: 1 }, metricLabel: { fontSize: 10, fontWeight: '600', color: '#210c43', marginBottom: 2 }, metricValue: { fontSize: 10, color: '#444', lineHeight: 12 },
   indicators: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, borderTopWidth: 1, borderTopColor: '#eee', height: 31 },
-  gps: { alignItems: 'center', justifyContent: 'center' }, gpsCount: { position: 'absolute', fontSize: 8, backgroundColor: '#fff', color: '#222' },
   address: { flexDirection: 'row', paddingHorizontal: 11, paddingTop: 4, paddingBottom: 12, alignItems: 'flex-start', gap: 3 }, addressBody: { flex: 1 }, addressText: { fontSize: 12, lineHeight: 16, color: '#4d4d4d' }, addressCaption: { fontSize: 10, lineHeight: 13, color: '#8a8a8a', marginTop: 1 },
 });

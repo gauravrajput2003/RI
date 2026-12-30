@@ -14,6 +14,13 @@ export const demoCardExtras: Record<string, CardExtras> = {
   'demo-truck': { distance: '8.42', fuel: '0.18', maxSpeed: '42', since: '24 min', lastSync: '12-09-2026\n20:24:18', address: 'Model Town, Rohtak, Haryana 124001, India', visual: 'bike' },
 };
 /** These are today's recorded GPS metrics, not lifetime odometer or sensor guesses. */
+export function fuelUsed(distanceKm: unknown, mileage: unknown): string {
+  const kmpl = typeof mileage === 'string' && mileage.trim() === '' ? NaN : Number(mileage);
+  if (mileage == null || !Number.isFinite(kmpl) || kmpl <= 0) return '--';
+  const km = Number(distanceKm);
+  const used = (Number.isFinite(km) && km > 0 ? km : 0) / kmpl;
+  return Number.isFinite(used) ? `${used.toFixed(2)} L` : '--';
+}
 export function liveCardExtras(vehicle: Vehicle, latest?: Location | null, live?: Location, now = Date.now()): CardExtras {
   const sources = [vehicle, latest, live].filter((value): value is Vehicle | Location => value != null);
   const status = sources.reduce((newest, value) =>
@@ -28,6 +35,7 @@ export function liveCardExtras(vehicle: Vehicle, latest?: Location | null, live?
   const seen = live?.last_seen_at ?? latest?.last_seen_at ?? vehicle.last_seen_at;
   return {
     distance: `${(latest?.today_distance_km ?? 0).toFixed(1)} km`,
+    fuel: fuelUsed(latest?.today_distance_km ?? 0, vehicle.mileage),
     maxSpeed: `${Math.round(latest?.today_max_speed ?? 0)} km/h`,
     since: elapsed,
     lastSync: seen ? new Date(seen).toLocaleString() : 'Not available',
