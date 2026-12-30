@@ -7,6 +7,7 @@ type Kind = 'login-ip' | 'login' | 'refresh' | 'public' | 'auth' | 'api' | 'sess
 const ipKey = (req:AuthRequest) => `ip:${req.ip ?? req.socket.remoteAddress ?? 'unknown'}`;
 const accountKey = (req:AuthRequest) => req.user ? `user:${req.user.id}` : ipKey(req);
 const didNotRejectCredentials = (_req:AuthRequest, res:Response) => res.statusCode !== 400 && res.statusCode !== 401;
+// 409 (device limit) is not a credential guess, so only 400/401 count toward the login limit.
 function loginKey(req:AuthRequest) {
   const identifier = req.body?.identifier ?? req.body?.email;
   const normalized = typeof identifier === 'string' ? identifier.trim().toLowerCase() : '';

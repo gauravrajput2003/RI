@@ -15,7 +15,7 @@ export async function login(identifier:string,password:string,deviceId:string=cr
  if(!user||user.password_hash!==matches[0].password_hash)throw new AppError(401,'INVALID_CREDENTIALS','Invalid username or password');
  const same=(await db.query<{session_id:string}>("SELECT session_id FROM refresh_tokens WHERE user_id=$1 AND device_id=$2 AND revoked_at IS NULL AND expires_at>now() LIMIT 1",[user.id,deviceId])).rows[0];
  const count=(await db.query<{count:string}>("SELECT count(DISTINCT session_id) FROM refresh_tokens WHERE user_id=$1 AND revoked_at IS NULL AND expires_at>now()",[user.id])).rows[0];
- if(user.role==='CLIENT'&&!same&&Number(count.count)>=user.max_login_devices)throw new AppError(409,'DEVICE_LIMIT_REACHED',`This account allows ${user.max_login_devices} devices. Log out on another device or contact your administrator.`);
+ if(user.role==='CLIENT'&&!same&&Number(count.count)>=user.max_login_devices)await db.query('UPDATE refresh_tokens SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL AND session_id IN (SELECT session_id FROM refresh_tokens WHERE user_id=$1 AND revoked_at IS NULL AND expires_at>now() GROUP BY session_id ORDER BY max(created_at) DESC,session_id OFFSET $2)',[user.id,Math.max(0,user.max_login_devices-1)]); // full: sign out the least recently used sessions instead of blocking the login
  const sid=same?.session_id??crypto.randomUUID();
  await db.query('UPDATE refresh_tokens SET revoked_at=now() WHERE user_id=$1 AND session_id=$2 AND revoked_at IS NULL',[user.id,sid]);
  const tokens=issue(user,sid);

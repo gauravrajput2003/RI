@@ -11,7 +11,7 @@ import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
 import {LiveNotifications} from '../features/alerts/LiveNotifications';
 import {api} from '../services/api/client';import type {AccountSummary,Envelope} from '../types';
 import riLogo from '../../../mobile/assets/loginlogo.png';
-import {claims,setTokens} from '../lib/auth';
+import {claims,getTokens,setTokens} from '../lib/auth';
 import './AppShell.css';
 import '../features/alerts/alerts.css';
 import {PageFilterContext} from '../features/shell/pageFilterContext';
@@ -36,7 +36,7 @@ export function AppShell(){
  useEffect(()=>{const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){setOpen(false);setFilterOpen(false)}};window.addEventListener('keydown',escape);return()=>window.removeEventListener('keydown',escape)},[]);
  useEffect(()=>{if(!compact)setOpen(false)},[compact]);
  const toggleFullscreen=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{/* Fullscreen can be denied by browser policy. */}};
- const signOut=()=>{setTokens(null);queryCache.clear();navigate('/login',{replace:true})};
+ const signOut=()=>{const refreshToken=getTokens()?.refreshToken;if(refreshToken)void api.post('/auth/logout',{refreshToken}).catch(()=>undefined);setTokens(null);queryCache.clear();navigate('/login',{replace:true})};
  const filterController={open:filterOpen,setOpen:setFilterOpen,toggle:()=>setFilterOpen(value=>!value),close:()=>setFilterOpen(false)};
  return <PageFilterContext.Provider value={filterController}><div className={`app-frame ${collapsed&&!compact?'sidebar-collapsed':''} ${filterOpen?'page-filter-visible':''}`}>
   <header className="topbar"><div className="brand"><img className="brand-logo" src={riLogo} alt="RI logo"/><strong>RI</strong></div><button className="icon-button desktop-collapse" onClick={()=>setCollapsed(value=>!value)} aria-label="Toggle sidebar"><PanelLeftClose/></button><button className="icon-button mobile-menu" onClick={()=>setOpen(value=>!value)} aria-label="Open navigation" aria-expanded={open} aria-controls="workspace-navigation"><Menu/></button><nav className="top-links"><NavLink to="/dashboard"><Home/>Home</NavLink><span className="flex items-center gap-2 px-3 py-2 text-sm text-slate-200" title="Contact details are not configured"><Contact/>Contact</span></nav><div className="top-actions">

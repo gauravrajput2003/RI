@@ -531,18 +531,17 @@ describe('resource authorization with both customers persisted', () => {
 });
 
 describe('client login device limits',()=>{
- it('blocks a third installation, reuses a slot, rotates refresh tokens, and frees logout slots',async()=>{
+ it('replaces the least recently used session on a third installation, reuses a slot and rotates refresh tokens',async()=>{
   await state.db!.query("UPDATE users SET role='CLIENT',max_login_devices=2 WHERE id=$1",[a]);
   const sign=(deviceId:string)=>request(app).post('/api/v1/auth/login').send({identifier:'a@test.local',password,deviceId});
   const first=(await sign('phone-one').expect(200)).body.data;
   await sign('phone-two').expect(200);
-  expect((await sign('phone-three').expect(409)).body.error.code).toBe('DEVICE_LIMIT_REACHED');
+  await sign('phone-three').expect(200);
   await sign('phone-one').expect(200);
   const rotated=(await request(app).post('/api/v1/auth/refresh').send({refreshToken:first.refreshToken}).expect(401));
   expect(rotated.body.success).toBe(false);
   const second=(await sign('phone-two').expect(200)).body.data;
   const next=(await request(app).post('/api/v1/auth/refresh').send({refreshToken:second.refreshToken}).expect(200)).body.data;
-  await sign('phone-three').expect(409);
   await request(app).post('/api/v1/auth/logout').send({refreshToken:next.refreshToken}).expect(204);
   await request(app).get('/api/v1/vehicles').set('Authorization',`Bearer ${next.accessToken}`).expect(401);
   await sign('phone-three').expect(200);

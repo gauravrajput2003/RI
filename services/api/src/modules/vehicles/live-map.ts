@@ -4,6 +4,7 @@ import {env} from '../../config/env.js';
 import {AppError} from '../../lib/errors.js';
 import {userScopeCte} from '../authorization/scope.js';
 import {findVehicle} from './repository.js';
+import {totalOdometerKm} from './odometer.js';
 import {mobileHistorySql} from '../reports/mobile.js';
 import {mobileDailyRows,type MobilePoint} from '../reports/mobile-calculations.js';
 import {localDateKey,validPosition} from '../reports/calculations.js';
@@ -33,7 +34,7 @@ export async function liveMapData(actor:string,id:string,now=new Date()):Promise
   return point.ignition==null&&typeof ignition==='boolean'?{...point,ignition}:point;
  });
  const summary=mobileDailyRows(points,timeZone,env.MOVEMENT_THRESHOLD_KPH,env.OFFLINE_TIMEOUT_SECONDS,env.NO_SIGNAL_TIMEOUT_MINUTES*60,'observed')[0];
- const result:LiveMapData={vehicleId:id,generatedAt:now.toISOString(),day,timeZone,todayKm:summary?.km??null,totalKm:numeric('odometer' in vehicle?vehicle.odometer:null),todayRunningSeconds:summary?.runningSeconds??null,todayIdleSeconds:summary?.idleSeconds??null,todayStoppedSeconds:summary?.stoppedSeconds??null,avgSpeed:summary?.avgSpeed??null,maxSpeed:summary?.maxSpeed??null,fromLastStopKm:null,fromLastStopSeconds:null,path:[],pathUnavailable:null};
+ const result:LiveMapData={vehicleId:id,generatedAt:now.toISOString(),day,timeZone,todayKm:summary?.km??null,totalKm:await totalOdometerKm(id,env.MOVEMENT_THRESHOLD_KPH)??numeric('odometer' in vehicle?vehicle.odometer:null),todayRunningSeconds:summary?.runningSeconds??null,todayIdleSeconds:summary?.idleSeconds??null,todayStoppedSeconds:summary?.stoppedSeconds??null,avgSpeed:summary?.avgSpeed??null,maxSpeed:summary?.maxSpeed??null,fromLastStopKm:null,fromLastStopSeconds:null,path:[],pathUnavailable:null};
  if(history.rows.length<=5000)result.path=livePath(history.rows);else result.pathUnavailable='Today path exceeds 5,000 packets. Open Play Back for the recorded history.';
  const stop=(await query<{observed_at:Date;device_id:string}>(`${userScopeCte} SELECT COALESCE(l.tracker_timestamp,l.server_received_at) observed_at,l.device_id FROM locations l JOIN vehicles v ON v.id=l.vehicle_id JOIN user_scope s ON s.id=v.owner_id AND v.deleted_at IS NULL JOIN vehicle_device_assignments a ON a.vehicle_id=v.id AND a.device_id=l.device_id AND a.unassigned_at IS NULL WHERE v.id=$2 AND l.server_received_at>=a.assigned_at AND l.gps_valid AND l.position IS NOT NULL AND l.latitude BETWEEN -90 AND 90 AND l.longitude BETWEEN -180 AND 180 AND NOT(l.latitude=0 AND l.longitude=0) AND (l.ignition=false OR (l.ignition IS NULL AND l.metadata->'observedIgnition'='false'::jsonb)) AND l.speed>=0 AND l.speed<=$3 AND COALESCE(l.tracker_timestamp,l.server_received_at)<=$4 ORDER BY COALESCE(l.tracker_timestamp,l.server_received_at) DESC,l.server_received_at DESC,l.id DESC LIMIT 1`,[actor,id,env.MOVEMENT_THRESHOLD_KPH,now])).rows[0];
  if(stop&&+now-+new Date(stop.observed_at)<=31*86400000){
