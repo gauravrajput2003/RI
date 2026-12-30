@@ -12,12 +12,17 @@ const publicRequest = (url?: string) => {
 export function createApiClient(baseURL: string, auth: ReturnType<typeof createAuthStore>, adapter?: AxiosAdapter) {
   const client = axios.create({ baseURL, timeout: 12_000, adapter, headers: { Accept: 'application/json' } });
   let refresh: { session: string; promise: Promise<void> } | null = null;
+  let refreshCooldown: { session: string; until: number; error: AxiosError } | null = null;
   const refreshSession = () => {
     const state = auth.getState();
     if (!state.sessionKey || !state.tokens) return Promise.reject(new axios.CanceledError('Session changed'));
     const session = state.sessionKey;
     const expected = state.tokens;
     if (refresh?.session === session) return refresh.promise;
+    if (refreshCooldown?.session === session && Date.now() < refreshCooldown.until) {
+      return Promise.reject(refreshCooldown.error);
+    }
+    refreshCooldown = null;
     const promise = (async () => {
       try {
         const result = await client.post<ApiEnvelope<Tokens>>('/auth/refresh', { refreshToken: expected.refreshToken });
@@ -25,6 +30,13 @@ export function createApiClient(baseURL: string, auth: ReturnType<typeof createA
         if (!next || typeof next.accessToken !== 'string' || !next.accessToken || typeof next.refreshToken !== 'string' || !next.refreshToken) throw new Error('Invalid token response');
         if (auth.getState().sessionKey !== session || !await auth.getState().replaceTokens(expected, next)) throw new axios.CanceledError('Session changed');
       } catch (cause) {
+        if (axios.isAxiosError(cause) && cause.response?.status === 429 && auth.getState().sessionKey === session) {
+          const header = cause.response.headers['retry-after'];
+          const now = Date.now();
+          const seconds = typeof header === 'string' && header.trim() ? Number(header) : NaN;
+          const deadline = Number.isFinite(seconds) && seconds >= 0 ? now + seconds * 1_000 : Date.parse(header);
+          refreshCooldown = { session, until: Number.isFinite(deadline) ? Math.max(now, deadline) : now + 60_000, error: cause };
+        }
         if (axios.isAxiosError(cause) && cause.response?.status === 401 &&
             auth.getState().sessionKey === session && auth.getState().tokens === expected) {
           await auth.getState().setTokens(null);
@@ -59,10 +71,7 @@ export function createApiClient(baseURL: string, auth: ReturnType<typeof createA
     // This 401 rejects the refresh token in the registration body, not the
     // access token. Replaying that same body cannot repair the registration.
     if (request.url === '/mobile/push-device' && error.response.data?.error?.code === 'INVALID_REFRESH_TOKEN') throw error;
-    if (request._retried) {
-      if (state.tokens.accessToken === request._token) await auth.getState().setTokens(null);
-      throw error;
-    }
+    if (request._retried) throw error;
     request._retried = true;
     // A delayed 401 from an old access token reuses the already-rotated token.
     if (state.tokens.accessToken === request._token) await refreshSession();

@@ -59,7 +59,8 @@ describe('real auth store and Axios interceptors', () => {
     await expect(client.get('/vehicles')).rejects.toThrow();
     expect(auth.getState().tokens).toBeNull();
   });
-  it.each([429,503])('keeps the session and allows a later refresh after HTTP %s', async status => {
+  it('keeps the session and allows a later refresh after HTTP 503', async () => {
+    const status = 503;
     const auth = makeAuth(); await auth.getState().setTokens(tokenA);
     let refreshes = 0;
     const client = createApiClient('https://api.test', auth, async request => {
@@ -71,6 +72,27 @@ describe('real auth store and Axios interceptors', () => {
     expect(auth.getState().tokens).toEqual(tokenA);
     await client.refreshSession();
     expect(auth.getState().tokens).toEqual(tokenB);
+  });
+  it('backs off refreshes after a 429 and keeps the session until the next refresh can succeed', async () => {
+    const auth = makeAuth(); await auth.getState().setTokens(tokenA);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000);
+    let refreshes = 0;
+    const client = createApiClient('https://api.test', auth, async request => {
+      if (request.url !== '/auth/refresh') throw unauthorized(request);
+      if (++refreshes > 1) return response(request, { data: tokenB });
+      const limited = { ...response(request, {}, 429), headers: { 'retry-after': '20' } };
+      throw new AxiosError('Rate limited', undefined, request, undefined, limited);
+    });
+    try {
+      await expect(client.get('/vehicles')).rejects.toMatchObject({ response: { status: 429 } });
+      await expect(client.refreshSession()).rejects.toMatchObject({ response: { status: 429 } });
+      await expect(client.get('/vehicles')).rejects.toMatchObject({ response: { status: 429 } });
+      expect(refreshes).toBe(1);
+      expect(auth.getState().tokens).toEqual(tokenA);
+      clock.mockReturnValue(120_000);
+      await client.refreshSession();
+      expect(auth.getState().tokens).toEqual(tokenB);
+    } finally { clock.mockRestore(); }
   });
   it('does not refresh, replay, or sign out when push registration rejects its body token', async () => {
     const auth = makeAuth(); await auth.getState().setTokens(tokenB);
@@ -117,7 +139,7 @@ describe('real auth store and Axios interceptors', () => {
       protectedCalls++; throw unauthorized(request);
     });
     await expect(client.get('/vehicles')).rejects.toThrow();
-    expect(protectedCalls).toBe(2); expect(refreshes).toBe(1); expect(auth.getState().tokens).toBeNull();
+    expect(protectedCalls).toBe(2); expect(refreshes).toBe(1); expect(auth.getState().tokens).toEqual(tokenB);
   });
   it('late refresh cannot restore a logged-out or switched session', async () => {
     const auth = makeAuth(); await auth.getState().setTokens(tokenA);

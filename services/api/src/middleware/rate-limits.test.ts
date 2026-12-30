@@ -24,13 +24,16 @@ beforeAll(async () => {
 it('counts failed sign-ins without charging refresh or successful sign-ins to the login limit', async () => {
   const app = express().use(express.json());
   const limits = createRateLimits();
-  app.post('/login', limits.loginRateLimit, (req, res) => res.sendStatus(req.body.valid ? 200 : 401));
+  app.post('/login', limits.loginIpRateLimit, limits.loginRateLimit, (req, res) => res.sendStatus(req.body.valid ? 200 : 401));
   app.post('/refresh', limits.refreshRateLimit, (_req, res) => res.sendStatus(200));
   for (let i = 0; i < 25; i++) await request(app).post('/login').send({ valid: true }).expect(200);
-  for (let i = 0; i < 20; i++) await request(app).post('/login').send({}).expect(401);
-  const result = await request(app).post('/login').send({}).expect(429);
+  for (let i = 0; i < 20; i++) await request(app).post('/login').send({ identifier: 'driver@example.com' }).expect(401);
+  const result = await request(app).post('/login').send({ email: 'Driver@Example.com' }).expect(429);
   expect(result.headers['retry-after']).toBeDefined();
   expect(result.body.error.code).toBe('RATE_LIMITED');
+  await request(app).post('/login').send({ identifier: 'another-driver', valid: true }).expect(200);
+  for (let i = 0; i < 80; i++) await request(app).post('/login').send({ identifier: `other-${i}` }).expect(401);
+  await request(app).post('/login').send({ identifier: 'more-traffic' }).expect(429);
   await request(app).post('/refresh').send({ refreshToken: jwt.sign({ id: 'a' }, secret) }).expect(200);
 });
 
