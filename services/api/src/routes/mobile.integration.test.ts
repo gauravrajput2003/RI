@@ -154,8 +154,13 @@ it('registers push only for an owned active login and never lets another account
  await call('delete',`/mobile/push-device/${installationId}`,adminToken).expect(204);
  expect((await state.db!.query<{enabled:boolean}>('SELECT enabled FROM mobile_push_devices WHERE id=$1',[installationId])).rows[0].enabled).toBe(true);
  await call('put','/mobile/push-device',login.accessToken).send({...body,expoToken:'invalid'}).expect(400);
- await call('delete',`/mobile/push-device/${installationId}`,login.accessToken).expect(204);
+ const refreshed=(await request(app).post('/api/v1/auth/refresh').send({refreshToken:login.refreshToken}).expect(200)).body.data;
+ const stale=await call('put','/mobile/push-device',refreshed.accessToken).send(body).expect(409);
+ expect(stale.body.error.code).toBe('PUSH_REGISTRATION_TOKEN_STALE');
+ const current={...body,refreshToken:refreshed.refreshToken};
+ await call('put','/mobile/push-device',refreshed.accessToken).send(current).expect(200);
+ await call('delete',`/mobile/push-device/${installationId}`,refreshed.accessToken).expect(204);
  expect((await state.db!.query<{enabled:boolean}>('SELECT enabled FROM mobile_push_devices WHERE id=$1',[installationId])).rows[0].enabled).toBe(false);
- await request(app).post('/api/v1/auth/logout').send({refreshToken:login.refreshToken}).expect(204);
- await call('put','/mobile/push-device',login.accessToken).send(body).expect(401);
+ await request(app).post('/api/v1/auth/logout').send({refreshToken:refreshed.refreshToken}).expect(204);
+ await call('put','/mobile/push-device',refreshed.accessToken).send(current).expect(401);
 });

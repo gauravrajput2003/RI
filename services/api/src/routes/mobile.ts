@@ -35,8 +35,9 @@ mobileApi.use(authorize('ADMIN', 'CLIENT', 'SUPER_ADMIN'));
 const pushDeviceBody=z.object({installationId:z.string().uuid(),expoToken:z.string().regex(/^(ExponentPushToken|ExpoPushToken)\[[A-Za-z0-9_-]+\]$/).nullable(),platform:z.enum(['android','ios','web']),refreshToken:z.string().min(1),enabled:z.boolean(),sound:z.boolean(),vibration:z.boolean(),voice:z.boolean(),voiceVehicles:z.array(z.string().uuid()).max(5000).default([])});
 mobileApi.put('/push-device',permission(P.notificationsView),route(async(req,res)=>{
  const body=pushDeviceBody.parse(req.body),hash=refreshHash(body.refreshToken);
- const login=await query('SELECT 1 FROM refresh_tokens WHERE user_id=$1 AND token_hash=$2 AND revoked_at IS NULL AND expires_at>now()',[req.user!.id,hash]);
- if(!login.rows.length)throw new AppError(401,'INVALID_REFRESH_TOKEN','Sign in again to enable push notifications');
+ const {rows:[login]}=await query<{active:boolean}>('SELECT revoked_at IS NULL AND expires_at>now() AS active FROM refresh_tokens WHERE user_id=$1 AND token_hash=$2',[req.user!.id,hash]);
+ if(!login)throw new AppError(401,'INVALID_REFRESH_TOKEN','Sign in again to enable push notifications');
+ if(!login.active)throw new AppError(409,'PUSH_REGISTRATION_TOKEN_STALE','Refresh notification registration using the current session.');
  await transaction(async client=>{
   if((await client.query('SELECT 1 FROM mobile_push_devices WHERE id=$1 AND user_id<>$2',[body.installationId,req.user!.id])).rows.length)throw new AppError(403,'FORBIDDEN','This installation belongs to another account');
   // An installation or push token may move only through a fresh authenticated registration.
