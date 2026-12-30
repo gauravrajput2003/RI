@@ -22,8 +22,15 @@ export async function login(identifier:string,password:string,deviceId:string=cr
  await db.query("INSERT INTO refresh_tokens(user_id,token_hash,expires_at,session_id,device_id) VALUES($1,$2,now()+interval '30 days',$3,$4)",[user.id,hash(tokens.refreshToken),sid,deviceId]);return tokens;
  });
 }
+export function refreshTokenUserId(token:string):string|null{
+ try {
+  const claims=jwt.verify(token,env.JWT_REFRESH_SECRET);
+  return typeof claims==='object'&&typeof claims.id==='string'&&claims.id?claims.id:null;
+ }catch{return null;}
+}
+
 export async function refresh(token:string){
- try{jwt.verify(token,env.JWT_REFRESH_SECRET)}catch{throw new AppError(401,'INVALID_REFRESH_TOKEN','Invalid refresh token')}
+ if(!refreshTokenUserId(token))throw new AppError(401,'INVALID_REFRESH_TOKEN','Invalid refresh token');
  return transaction(async db=>{
  const row=(await db.query<User&{session_id:string;device_id:string|null}>("SELECT u.*,t.session_id,t.device_id FROM users u JOIN refresh_tokens t ON t.user_id=u.id WHERE u.active=true AND t.token_hash=$1 AND t.revoked_at IS NULL AND t.expires_at>now() FOR UPDATE OF u,t",[hash(token)])).rows[0];
  if(!row)throw new AppError(401,'INVALID_REFRESH_TOKEN','Invalid refresh token');

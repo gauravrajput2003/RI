@@ -9,10 +9,14 @@ type Identity={id:string;role:Role;permissions:PermissionKey[]};
 type PermissionState={role?:Role;ready:boolean;hasPermission:(key:PermissionKey)=>boolean};
 const PermissionContext=createContext<PermissionState|null>(null);
 const rateLimited=(error:unknown)=>(error as {response?:{status?:number}}|null)?.response?.status===429;
+function retryAfter(error:unknown):number|false{
+  const seconds=Number((error as {response?:{headers?:Record<string,unknown>}}|null)?.response?.headers?.['retry-after']);
+  return Number.isFinite(seconds)&&seconds>0?seconds*1000:false;
+}
 export function PermissionsProvider({children}:{children:ReactNode}) {
   const token=useSyncExternalStore(listener=>{window.addEventListener('fleet-session',listener);return()=>window.removeEventListener('fleet-session',listener)},()=>getTokens()?.accessToken??'');
   const id=claims()?.id,cache=useQueryClient(),previous=useRef<string|undefined>(undefined);
-  const query=useQuery({queryKey:['effective-permissions',id],enabled:!!token,queryFn:async()=>(await api.get<Envelope<Identity>>('/auth/permissions')).data.data,staleTime:0,refetchInterval:q=>rateLimited(q.state.error)?false:10000,refetchOnWindowFocus:q=>!rateLimited(q.state.error),refetchOnReconnect:q=>!rateLimited(q.state.error),retry:(count,error)=>!rateLimited(error)&&count<1});
+  const query=useQuery({queryKey:['effective-permissions',id],enabled:!!token,queryFn:async()=>(await api.get<Envelope<Identity>>('/auth/permissions')).data.data,staleTime:0,refetchInterval:q=>rateLimited(q.state.error)?retryAfter(q.state.error):10000,refetchOnWindowFocus:q=>!rateLimited(q.state.error),refetchOnReconnect:q=>!rateLimited(q.state.error),retry:(count,error)=>!rateLimited(error)&&count<1});
   useEffect(()=>{const refresh=()=>{if(!rateLimited(query.error))void query.refetch({cancelRefetch:false})};window.addEventListener('fleet-permissions',refresh);return()=>window.removeEventListener('fleet-permissions',refresh)},[query.refetch,query.error]);
   useEffect(()=>{
     if(!query.data)return;

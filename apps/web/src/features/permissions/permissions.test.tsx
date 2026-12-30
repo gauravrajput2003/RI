@@ -128,3 +128,13 @@ it('pauses automatic permission requests after rate limiting and supports an exp
  await screen.findByRole('heading',{name:'Workspace'});
  expect(state.get).toHaveBeenCalledTimes(2);
 });
+it('recovers the protected page after Retry-After expires',async()=>{
+ state.get.mockRejectedValueOnce(Object.assign(new Error('Too many requests'),{
+  response:{status:429,headers:{'retry-after':'1'}},
+ }));
+ mount(<PermissionsProvider><h1>Workspace</h1></PermissionsProvider>);
+ await screen.findByRole('heading',{name:'Unable to verify access'});
+ expect(state.get).toHaveBeenCalledTimes(1);
+ await screen.findByRole('heading',{name:'Workspace'},{timeout:2500});
+ expect(state.get).toHaveBeenCalledTimes(2);
+});

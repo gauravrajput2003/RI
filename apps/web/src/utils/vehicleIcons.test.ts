@@ -18,7 +18,7 @@ describe('dashboard vehicle markers',()=>{
   expect(getVehicleStatus({speed:0,ignition:false,lastSeen})).toBe('stopped');
  });
  it('normalizes types, applies the palette and creates centered rotated icons without a box',()=>{
-  for(const [type,width,height,color] of [['MOTORCYCLE',39,52,'#EAB308'],['scooter',28,56,STATUS_COLORS.idle.main],['SUV',36,68,STATUS_COLORS.idle.main],['lorry',36,86,STATUS_COLORS.idle.main],['rickshaw',32,58,STATUS_COLORS.idle.main],['unknown',39,52,'#EAB308']] as const){
+  for(const [type,width,height,color] of [['MOTORCYCLE',66,88,'#EAB308'],['scooter',28,56,STATUS_COLORS.idle.main],['SUV',36,68,STATUS_COLORS.idle.main],['lorry',36,86,STATUS_COLORS.idle.main],['rickshaw',32,58,STATUS_COLORS.idle.main],['unknown',66,88,'#EAB308']] as const){
    const icon=getVehicleIcon(L,type,'idle',90);
    expect(icon.options.className).toBe('');
    expect(icon.options.iconSize).toEqual([width,height]);

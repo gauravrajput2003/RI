@@ -1,42 +1,84 @@
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, expect, it, vi } from 'vitest';
 import express from 'express';
+import jwt from 'jsonwebtoken';
 import request from 'supertest';
-import { createRateLimits } from './rate-limits.js';
-vi.mock('../db/pool.js', () => ({ pool: { query: vi.fn() } }));
-vi.mock('../routes/api.js', () => ({ api: express.Router().use((_req, res) => res.json({ success: true })) }));
-vi.mock('../realtime/internal-telemetry-route.js', () => ({ internalTelemetry: express.Router().use((_req, res) => res.sendStatus(202)) }));
-let app: express.Express;
+import type { AuthRequest } from './auth.js';
+
+const secret = 'rate-limit-test-refresh-secret-with-32-characters';
+const db = vi.hoisted(() => ({ query: vi.fn() }));
+vi.mock('../db/pool.js', () => ({ query: db.query, pool: { query: db.query } }));
+vi.mock('../routes/api.js', () => ({ api: express.Router() }));
+vi.mock('../realtime/internal-telemetry-route.js', () => ({
+  internalTelemetry: express.Router().use((_req, res) => res.sendStatus(202)),
+}));
+let createRateLimits: typeof import('./rate-limits.js').createRateLimits;
+
 beforeAll(async () => {
   process.env.DATABASE_URL = 'postgresql://test:test@localhost:5432/test';
-  process.env.JWT_SECRET = 'jwt-secret-that-is-long-enough-for-tests';
-  process.env.JWT_REFRESH_SECRET = 'refresh-secret-that-is-long-enough-tests';
-  process.env.INTERNAL_TRACKER_SECRET = 'internal-route-test-secret-that-is-long';
-  app = (await import('../app.js')).app;
+  process.env.JWT_SECRET = secret;
+  process.env.JWT_REFRESH_SECRET = secret;
+  process.env.INTERNAL_TRACKER_SECRET = secret;
+  ({ createRateLimits } = await import('./rate-limits.js'));
 });
-describe('existing limiter placement; no database started', () => {
-  it('login and refresh share auth protection; telemetry and health bypass API limits', async () => {
-    // Permission polling must neither consume nor be blocked by the credential-attempt budget.
-    for (let i = 0; i < 25; i++) await request(app).get('/api/v1/auth/permissions').expect(200);
-    for (let i = 0; i < 20; i++) await request(app).post(i % 2 ? '/api/v1/auth/refresh' : '/api/v1/auth/login').expect(200);
-    const result = await request(app).post('/api/v1/auth/login').expect(429);
-    expect(result.headers['retry-after']).toBeDefined();
-    expect(result.body.error.code).toBe('RATE_LIMITED');
-    await request(app).post('/api/v1/auth/refresh').expect(429);
-    await request(app).get('/api/v1/auth/permissions').expect(200);
-    await request(app).post('/internal/v1/telemetry/location').expect(202);
-    await request(app).get('/health/live').expect(200);
+
+it('counts failed sign-ins without charging refresh or successful sign-ins to the login limit', async () => {
+  const app = express().use(express.json());
+  const limits = createRateLimits();
+  app.post('/login', limits.loginRateLimit, (req, res) => res.sendStatus(req.body.valid ? 200 : 401));
+  app.post('/refresh', limits.refreshRateLimit, (_req, res) => res.sendStatus(200));
+  for (let i = 0; i < 25; i++) await request(app).post('/login').send({ valid: true }).expect(200);
+  for (let i = 0; i < 20; i++) await request(app).post('/login').send({}).expect(401);
+  const result = await request(app).post('/login').send({}).expect(429);
+  expect(result.headers['retry-after']).toBeDefined();
+  expect(result.body.error.code).toBe('RATE_LIMITED');
+  await request(app).post('/refresh').send({ refreshToken: jwt.sign({ id: 'a' }, secret) }).expect(200);
+});
+
+it('isolates authenticated accounts behind the same proxy and keeps session reads available', async () => {
+  const app = express();
+  const limits = createRateLimits();
+  // Simulate the verified account that authentication sets before limiting.
+  app.use((req: AuthRequest, _res, next) => {
+    req.user = { id: req.header('x-test-account') ?? 'a', role: 'CLIENT' };
+    next();
   });
-  it('history is constrained independently before the normal API allowance', async () => {
-    for (let i = 0; i < 30; i++) await request(app).get('/api/v1/vehicles/a/history').expect(200);
-    await request(app).get('/api/v1/vehicles/a/history').expect(429);
-    await request(app).get('/api/v1/vehicles').expect(200);
-  });
-  it('normal API is capped at 300/minute without affecting telemetry', async () => {
-    const isolated = express(); const limits = createRateLimits();
-    isolated.use('/api', limits.apiRateLimit, (_req, res) => res.sendStatus(200));
-    isolated.post('/internal/telemetry', (_req, res) => res.sendStatus(202));
-    for (let i = 0; i < 300; i++) await request(isolated).get('/api/vehicles').expect(200);
-    await request(isolated).get('/api/vehicles').expect(429);
-    await request(isolated).post('/internal/telemetry').expect(202);
-  });
+  app.get('/permissions', limits.sessionReadRateLimit, (_req, res) => res.sendStatus(200));
+  app.use(limits.apiRateLimit);
+  app.get('/history', limits.historyRateLimit, (_req, res) => res.sendStatus(200));
+  app.get('/vehicles', (_req, res) => res.sendStatus(200));
+  for (let i = 0; i < 30; i++) await request(app).get('/history').expect(200);
+  await request(app).get('/history').expect(429);
+  await request(app).get('/history').set('x-test-account', 'b').expect(200);
+  for (let i = 0; i < 269; i++) await request(app).get('/vehicles').expect(200);
+  await request(app).get('/vehicles').expect(429);
+  await request(app).get('/vehicles').set('x-test-account', 'b').expect(200);
+  await request(app).get('/permissions').expect(200);
+});
+
+it('isolates valid refresh identities and puts unverified tokens in the same IP bucket', async () => {
+  const app = express().use(express.json());
+  app.post('/refresh', createRateLimits().refreshRateLimit, (_req, res) => res.sendStatus(200));
+  const call = (token: string) => request(app).post('/refresh').send({ refreshToken: token });
+  const signed = (id: string) => jwt.sign({ id }, secret);
+  for (let i = 0; i < 20; i++) {
+    await call(signed('a')).expect(200);
+    await call(jwt.sign({ id: `forged-${i}` }, 'fixture-wrong-key')).expect(200);
+  }
+  await call(signed('a')).expect(429);
+  await call('invalid').expect(429);
+  await call(signed('b')).expect(200);
+});
+
+it('returns a server error for an authentication database outage and keeps health and telemetry separate', async () => {
+  const { authenticate } = await import('./auth.js');
+  const { errorHandler } = await import('../lib/errors.js');
+  const app = express();
+  app.get('/private', authenticate, (_req, res) => res.sendStatus(200));
+  app.use(errorHandler);
+  db.query.mockRejectedValueOnce(new Error('Database unavailable'));
+  await request(app).get('/private').set('Authorization', `Bearer ${jwt.sign({ id: 'a', sid: 'session' }, secret)}`).expect(500);
+  await request(app).get('/private').set('Authorization', 'Bearer invalid').expect(401);
+  const productionApp = (await import('../app.js')).app;
+  await request(productionApp).post('/internal/v1/telemetry/location').expect(202);
+  await request(productionApp).get('/health/live').expect(200);
 });
