@@ -9,7 +9,7 @@
     },
     "preview": {
       "distribution": "internal",
-      "environment": "preview",
+      "environment": "production",
       "env": {
         "EXPO_PUBLIC_API_URL": "https://api.rigps.tech/api/v1",
         "EXPO_PUBLIC_SOCKET_URL": "https://api.rigps.tech"

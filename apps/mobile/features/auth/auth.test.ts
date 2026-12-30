@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { AxiosError } from 'axios';
 import { createApiClient } from '../../services/api/create-client';
 import { createAuthActions } from '../../services/api/auth-actions';
 import { createAuthStore } from './session';
@@ -57,6 +58,30 @@ describe('real auth store and Axios interceptors', () => {
     const client = createApiClient('https://api.test', auth, async request => { throw unauthorized(request); });
     await expect(client.get('/vehicles')).rejects.toThrow();
     expect(auth.getState().tokens).toBeNull();
+  });
+  it.each([429,503])('keeps the session and allows a later refresh after HTTP %s', async status => {
+    const auth = makeAuth(); await auth.getState().setTokens(tokenA);
+    let refreshes = 0;
+    const client = createApiClient('https://api.test', auth, async request => {
+      if (request.url !== '/auth/refresh') throw unauthorized(request);
+      if (++refreshes === 1) throw new AxiosError('Temporary failure', undefined, request, undefined, response(request, {}, status));
+      return response(request, { data: tokenB });
+    });
+    await expect(client.get('/vehicles')).rejects.toMatchObject({ response: { status } });
+    expect(auth.getState().tokens).toEqual(tokenA);
+    await client.refreshSession();
+    expect(auth.getState().tokens).toEqual(tokenB);
+  });
+  it('does not refresh, replay, or sign out when push registration rejects its body token', async () => {
+    const auth = makeAuth(); await auth.getState().setTokens(tokenB);
+    const adapter = vi.fn(async request => {
+      throw new AxiosError('Stale registration token', undefined, request, undefined,
+        response(request, { error: { code: 'INVALID_REFRESH_TOKEN' } }, 401));
+    });
+    const client = createApiClient('https://api.test', auth, adapter);
+    await expect(client.put('/mobile/push-device', { refreshToken: tokenA.refreshToken })).rejects.toThrow();
+    expect(adapter).toHaveBeenCalledOnce();
+    expect(auth.getState().tokens).toEqual(tokenB);
   });
   it('socket-triggered refresh and REST 401s share one refresh operation', async () => {
     const auth = makeAuth(); await auth.getState().setTokens(tokenA);

@@ -3,6 +3,7 @@ import type { createAuthStore } from '../../features/auth/session';
 import type { ApiEnvelope, Tokens } from '../../types/models';
 
 type Request = InternalAxiosRequestConfig & { _retried?: boolean; _token?: string; _session?: string | null };
+type ApiFailure = { error?: { code?: string } };
 const publicRequest = (url?: string) => {
   if (!url) return false;
   return url.endsWith('/auth/login') || url.endsWith('/auth/refresh') || url.endsWith('/auth/logout') ||
@@ -24,7 +25,10 @@ export function createApiClient(baseURL: string, auth: ReturnType<typeof createA
         if (!next || typeof next.accessToken !== 'string' || !next.accessToken || typeof next.refreshToken !== 'string' || !next.refreshToken) throw new Error('Invalid token response');
         if (auth.getState().sessionKey !== session || !await auth.getState().replaceTokens(expected, next)) throw new axios.CanceledError('Session changed');
       } catch (cause) {
-        if (auth.getState().sessionKey === session) await auth.getState().setTokens(null);
+        if (axios.isAxiosError(cause) && cause.response?.status === 401 &&
+            auth.getState().sessionKey === session && auth.getState().tokens === expected) {
+          await auth.getState().setTokens(null);
+        }
         throw cause;
       }
     })();
@@ -47,12 +51,18 @@ export function createApiClient(baseURL: string, auth: ReturnType<typeof createA
     const request = response.config as Request;
     if (!publicRequest(request.url) && request._session !== auth.getState().sessionKey) throw new axios.CanceledError('Session changed');
     return response;
-  }, async (error: AxiosError) => {
+  }, async (error: AxiosError<ApiFailure>) => {
     const request = error.config as Request | undefined;
     if (!request || error.response?.status !== 401 || publicRequest(request.url)) throw error;
     const state = auth.getState();
     if (!state.tokens || state.sessionKey !== request._session) throw new axios.CanceledError('Session changed');
-    if (request._retried) { await auth.getState().setTokens(null); throw error; }
+    // This 401 rejects the refresh token in the registration body, not the
+    // access token. Replaying that same body cannot repair the registration.
+    if (request.url === '/mobile/push-device' && error.response.data?.error?.code === 'INVALID_REFRESH_TOKEN') throw error;
+    if (request._retried) {
+      if (state.tokens.accessToken === request._token) await auth.getState().setTokens(null);
+      throw error;
+    }
     request._retried = true;
     // A delayed 401 from an old access token reuses the already-rotated token.
     if (state.tokens.accessToken === request._token) await refreshSession();

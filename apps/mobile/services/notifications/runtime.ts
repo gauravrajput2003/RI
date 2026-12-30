@@ -60,10 +60,11 @@ export function startNotificationRuntime(queryClient?:QueryClient){
     voiceVehicles=await iosPreparation.catch(()=>{voicePreparationFailed=true;return [];});
    }
   }
-  if(disposed||version!==generation||useAuthStore.getState().sessionKey!==auth.sessionKey)return;
+  const current=useAuthStore.getState();
+  if(disposed||version!==generation||current.sessionKey!==auth.sessionKey||!current.tokens)return;
   // Web/Expo Go can still receive foreground events; neither can receive this
   // project's native phone push token without an installed build.
-  const body={installationId,expoToken,platform:expoToken?Platform.OS:'web',refreshToken:auth.tokens.refreshToken,
+  const body={installationId,expoToken,platform:expoToken?Platform.OS:'web',refreshToken:current.tokens.refreshToken,
    enabled:settings.alertNotification,sound:settings.sound,vibration:settings.vibration,voice:settings.voiceAssistance,voiceVehicles};
   const response=await api.put<{data:{userId:string}}>('/mobile/push-device',body);
   if(disposed||version!==generation||useAuthStore.getState().sessionKey!==auth.sessionKey)return;
