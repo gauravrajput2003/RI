@@ -17,12 +17,16 @@ export const refreshHash=(token:string)=>createHash('sha256').update(token).dige
 
 // Recheck ownership, active login and notification permission at delivery time.
 export async function recipients(vehicleId:string) {
+ // A registration belongs to the login session even when its refresh token rotates.
  const result=await query<{id:string;user_id:string;expo_token:string|null;platform:string;sound:boolean;vibration:boolean;voice:boolean;voice_vehicles:string[];enabled_at:Date|string}>(`
  WITH RECURSIVE owners AS (SELECT owner_id id FROM vehicles WHERE id=$1
  UNION ALL SELECT u.owner_id FROM users u JOIN owners o ON u.id=o.id WHERE u.owner_id IS NOT NULL)
  SELECT d.*,GREATEST(d.updated_at,COALESCE((SELECT p.updated_at FROM mobile_vehicle_notification_preferences p WHERE p.user_id=d.user_id AND p.vehicle_id=$1),d.updated_at)) enabled_at FROM mobile_push_devices d JOIN users u ON u.id=d.user_id
  WHERE d.enabled AND u.active AND d.user_id IN (SELECT id FROM owners)
- AND EXISTS(SELECT 1 FROM refresh_tokens t WHERE t.user_id=d.user_id AND t.token_hash=d.refresh_token_hash AND t.revoked_at IS NULL AND t.expires_at>now())
+ AND EXISTS(SELECT 1 FROM refresh_tokens registered JOIN refresh_tokens current_login
+   ON current_login.user_id=registered.user_id AND current_login.session_id=registered.session_id
+   WHERE registered.user_id=d.user_id AND registered.token_hash=d.refresh_token_hash
+   AND current_login.revoked_at IS NULL AND current_login.expires_at>now())
  AND NOT EXISTS(SELECT 1 FROM mobile_vehicle_notification_preferences p WHERE p.user_id=d.user_id AND p.vehicle_id=$1 AND p.muted)`,[vehicleId]);
  const allowed=[];
  for(const device of result.rows)if(await hasPermissionForUser(device.user_id,PERMISSIONS.notificationsView))allowed.push(device);
@@ -166,6 +170,9 @@ export function pushMessages(device:{expo_token:string|null;platform:string;soun
 }
 
 let busy=false;
+function pushErrorCode(value:unknown){
+ return typeof value==='string'&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(value)?value:'Unknown';
+}
 export async function flushPushOutbox(fetcher:typeof fetch=fetch){
  if(busy)return;busy=true;
  try{
@@ -180,12 +187,13 @@ export async function flushPushOutbox(fetcher:typeof fetch=fetch){
    try{
     const deliver=async()=>{
     const response=await fetcher('https://exp.host/--/api/v2/push/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(pushMessages(device,row.payload)),signal:AbortSignal.timeout(10000)});
-    if(!response.ok)throw new Error('Push transport failed');
+    if(!response.ok)throw new Error(`Expo push HTTP ${response.status}`);
     const body=await response.json() as {data?:{status:string;id?:string;details?:{error?:string}}[]};
     const tickets=body.data;
-    if(!tickets?.length)throw new Error('Push ticket missing');
-    if(tickets.some(ticket=>ticket.details?.error==='DeviceNotRegistered'))await query('UPDATE mobile_push_devices SET enabled=false WHERE id=$1',[device.id]);
-    if(tickets[0].status!=='ok')throw new Error('Push ticket rejected');
+    if(!tickets?.length)throw new Error('Expo push ticket missing');
+    if(tickets[0].details?.error==='DeviceNotRegistered')await query('UPDATE mobile_push_devices SET expo_token=NULL WHERE id=$1 AND expo_token=$2',[device.id,device.expo_token]);
+    if(tickets[0].status!=='ok')throw new Error(`Expo push ticket: ${pushErrorCode(tickets[0].details?.error)}`);
+    if(tickets[1]?.status==='error')logger.warn({eventId:row.payload.id,code:pushErrorCode(tickets[1].details?.error)},'Android voice push ticket rejected');
     await query('UPDATE mobile_push_outbox SET sent_at=now(),ticket_id=$2,last_error=NULL WHERE id=$1',[row.id,tickets[0].id??null]);
     };
     if(row.source==='parking'){if(!await withParkingDelivery(row.payload,deliver))await query("UPDATE mobile_push_outbox SET cancelled_at=now(),last_error='Parking disabled, changed, stale, reassigned or returned inside' WHERE id=$1",[row.id]);}
@@ -194,9 +202,10 @@ export async function flushPushOutbox(fetcher:typeof fetch=fetch){
       AND v.active AND v.deleted_at IS NULL AND d.active AND d.deleted_at IS NULL`,[row.payload.assignmentId,row.vehicle_id])).rows.length)
      await query("UPDATE mobile_push_outbox SET cancelled_at=now(),last_error='Vehicle tracker assignment changed' WHERE id=$1",[row.id]);
     else await deliver();
-   }catch{
-    await query(`UPDATE mobile_push_outbox SET attempts=attempts+1,last_error='Push transport failed or ticket rejected',next_attempt_at=now()+($2::int*interval '1 second') WHERE id=$1`,[row.id,Math.min(120,5*2**Math.min(row.attempts,5))]);
-    logger.warn('Vehicle push delivery deferred');
+   }catch(error){
+    const reason=error instanceof Error&&/^Expo push (HTTP \d{3}|ticket missing|ticket: [A-Za-z0-9_]+)$/.test(error.message)?error.message:'Push transport failed';
+    await query(`UPDATE mobile_push_outbox SET attempts=attempts+1,last_error=$3,next_attempt_at=now()+($2::int*interval '1 second') WHERE id=$1`,[row.id,Math.min(120,5*2**Math.min(row.attempts,5)),reason]);
+    logger.warn({eventId:row.payload.id,reason},'Vehicle push delivery deferred');
    }
   }
  }finally{busy=false;}
@@ -208,8 +217,9 @@ export async function checkPushReceipts(fetcher:typeof fetch=fetch){
    const response=await fetcher('https://exp.host/--/api/v2/push/getReceipts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:receipts.rows.map(row=>row.ticket_id)}),signal:AbortSignal.timeout(10000)});
    if(response.ok){const body=await response.json() as {data?:Record<string,{status:string;details?:{error?:string}}>};
     for(const row of receipts.rows){const receipt=body.data?.[row.ticket_id];if(!receipt)continue;
-     if(receipt.details?.error==='DeviceNotRegistered')await query('UPDATE mobile_push_devices SET enabled=false WHERE id=$1',[row.device_id]);
-     if(receipt.status==='error'){logger.warn('Vehicle push receipt reports delivery failure');await query("UPDATE mobile_push_outbox SET last_error='Push receipt reports delivery failure' WHERE id=$1",[row.id]);}
+     if(receipt.details?.error==='DeviceNotRegistered')await query(`UPDATE mobile_push_devices d SET expo_token=NULL FROM mobile_push_outbox o
+       WHERE o.id=$1 AND d.id=o.device_id AND d.updated_at<=o.sent_at`,[row.id]);
+     if(receipt.status==='error'){const code=pushErrorCode(receipt.details?.error);logger.warn({outboxId:row.id,code},'Vehicle push receipt reports delivery failure');await query('UPDATE mobile_push_outbox SET last_error=$2 WHERE id=$1',[row.id,`Expo push receipt: ${code}`]);}
      await query('UPDATE mobile_push_outbox SET receipt_checked=true WHERE id=$1',[row.id]);
     }
    }

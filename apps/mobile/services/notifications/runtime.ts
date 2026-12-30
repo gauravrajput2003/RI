@@ -8,7 +8,7 @@ import {api} from '../api/client';
 import {useAuthStore} from '../../store/authStore';
 import {useSettingsStore} from '../../store/settingsStore';
 import {useNotificationStore} from '../../store/notificationStore';
-import {parseVehicleAlert,subscribeMobileAlerts,spokenAlert,isParkingWarning} from './events';
+import {parsePushVehicleAlert,parseVehicleAlert,subscribeMobileAlerts,spokenAlert,isParkingWarning} from './events';
 import {claimAlert,PUSH_SESSION,registerVoiceTask} from './background';
 import {voiceQueue,stopVoice} from './voice';
 import {config} from '../../constants/config';
@@ -23,6 +23,7 @@ export function startNotificationRuntime(queryClient?:QueryClient){
  const Notifications=loadNativeNotifications();
  const status=(text:string)=>useNotificationStore.setState({status:text});
  let iosPreparation:Promise<string[]>=Promise.resolve([]);
+ let lastPushToken:string|null=null;
  const channels=async()=>{
   if(Platform.OS!=='android'||!Notifications)return;
   for(const kind of ['running','idle','stopped'])for(const vibrate of [true,false])await Notifications.setNotificationChannelAsync(`vehicle-voice-${kind}-${vibrate?'vibrate':'quiet'}`,{
@@ -43,18 +44,29 @@ export function startNotificationRuntime(queryClient?:QueryClient){
   let installationId=await AsyncStorage.getItem(idKey);
   if(!installationId){installationId='xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.floor(Math.random()*16);return(c==='x'?r:(r&3)|8).toString(16);});await AsyncStorage.setItem(idKey,installationId);}
   let expoToken:string|null=null;let voiceVehicles:string[]=[];let voicePreparationFailed=false;
-  if(Notifications&&!settings.alertNotification)await Notifications.unregisterForNotificationsAsync();
+  let pushIssue:string|undefined;
   if(Notifications&&settings.alertNotification){
-   if(!Device.isDevice){status('Use a physical phone to test remote push alerts.');return;}
-   await channels();
-   const permission=await Notifications.getPermissionsAsync();
-   const granted=permission.granted||(settings.alertNotification&&(await Notifications.requestPermissionsAsync()).granted);
-   if(!granted){await AsyncStorage.removeItem(PUSH_SESSION);await api.delete(`/mobile/push-device/${installationId}`).catch(()=>{});status('Phone notification permission is off. Enable it in phone settings.');return;}
-   const projectId=Constants.expoConfig?.extra?.eas?.projectId??Constants.easConfig?.projectId;
-   if(!projectId){status('Push project is not configured.');return;}
-   expoToken=(await Notifications.getExpoPushTokenAsync({projectId})).data;
-   await registerVoiceTask();
-   if(Platform.OS==='ios'&&settings.voiceAssistance){
+   try{
+    if(!Device.isDevice)pushIssue='Use a physical phone for background push alerts.';
+    else{
+     await channels();
+     const permission=await Notifications.getPermissionsAsync();
+     const granted=permission.granted||(permission.canAskAgain&&(await Notifications.requestPermissionsAsync()).granted);
+     const projectId=Constants.expoConfig?.extra?.eas?.projectId??Constants.easConfig?.projectId;
+     if(!granted)pushIssue='Phone notification permission is off. Enable it in phone settings for background alerts.';
+     else if(!projectId)pushIssue='The push project is not configured for this build.';
+     else expoToken=(await Notifications.getExpoPushTokenAsync({projectId})).data;
+    }
+   }catch{
+    expoToken=lastPushToken;
+    pushIssue='Phone push setup could not be refreshed. Check the connection and push credentials.';
+   }
+   if(!pushIssue)lastPushToken=expoToken;
+   else if(!expoToken)lastPushToken=null;
+   if(expoToken&&Platform.OS==='android'&&settings.voiceAssistance){
+    await registerVoiceTask().catch(()=>{voicePreparationFailed=true;});
+   }
+   if(expoToken&&Platform.OS==='ios'&&settings.voiceAssistance){
     status('Preparing spoken vehicle notifications…');
     iosPreparation=iosPreparation.catch(()=>[]).then(()=>prepareIosVehicleSounds(()=>!disposed&&version===generation&&useAuthStore.getState().sessionKey===auth.sessionKey));
     voiceVehicles=await iosPreparation.catch(()=>{voicePreparationFailed=true;return [];});
@@ -70,7 +82,8 @@ export function startNotificationRuntime(queryClient?:QueryClient){
   if(disposed||version!==generation||useAuthStore.getState().sessionKey!==auth.sessionKey)return;
   await AsyncStorage.setItem(PUSH_SESSION,JSON.stringify({userId:response.data.data.userId,sessionKey:auth.sessionKey,
    enabled:settings.alertNotification,voice:settings.voiceAssistance}));
-  status(!settings.alertNotification?'Vehicle alerts are off.':expoToken?(voicePreparationFailed?'Push alerts enabled with spoken state sounds. Rebuild the app or reopen Settings to prepare full vehicle-number speech.':'Phone push alerts are enabled.'):
+  if(Notifications&&!settings.alertNotification){lastPushToken=null;await Notifications.unregisterForNotificationsAsync().catch(()=>{});}
+  status(!settings.alertNotification?'Vehicle alerts are off.':pushIssue?`Alerts work while the app is open and connected. ${pushIssue}`:expoToken?(voicePreparationFailed?'Phone push registered. Full vehicle-number speech is unavailable in the background.':'Phone push registered.'):
    preview?'Web preview: voice and popups work while this page is open.':'Expo Go: foreground alerts only. Install a development build for phone push.');
  };
  const schedule=()=>{clearTimeout(timer);timer=setTimeout(()=>{const expected=generation+1;void configure().catch(()=>{if(!disposed&&generation===expected)status('Push setup unavailable. Check the connection and phone push credentials.');});},300);};
@@ -109,23 +122,23 @@ export function startNotificationRuntime(queryClient?:QueryClient){
   if(state.alertNotification!==previous.alertNotification||state.voiceAssistance!==previous.voiceAssistance||state.sound!==previous.sound||state.vibration!==previous.vibration)schedule();
  });
  const stopAuth=useAuthStore.subscribe((state,previous)=>{
-  if(state.sessionKey!==sessionKey){sessionKey=state.sessionKey;stopVoice();stopParkingAlarm();useNotificationStore.getState().clear();void AsyncStorage.removeItem(PUSH_SESSION);if(Notifications&&!state.sessionKey){void Notifications.unregisterForNotificationsAsync().catch(()=>{});void Notifications.dismissAllNotificationsAsync().catch(()=>{});}}
+  if(state.sessionKey!==sessionKey){sessionKey=state.sessionKey;lastPushToken=null;stopVoice();stopParkingAlarm();useNotificationStore.getState().clear();void AsyncStorage.removeItem(PUSH_SESSION);if(Notifications&&!state.sessionKey){void Notifications.unregisterForNotificationsAsync().catch(()=>{});void Notifications.dismissAllNotificationsAsync().catch(()=>{});}}
   if(state.tokens!==previous.tokens||state.sessionKey!==previous.sessionKey)schedule();
  });
  let stopReceived:(()=>void)|undefined;
  if(Notifications){
   Notifications.setNotificationHandler({handleNotification:async notification=>{
-   const settings=useSettingsStore.getState(),data=notification.request.content.data??{};
+   const settings=useSettingsStore.getState();
    const auth=useAuthStore.getState();
    const saved=JSON.parse(await AsyncStorage.getItem(PUSH_SESSION)??'null');
-   const alert=parseVehicleAlert(data);
-   const enabled=settings.alertNotification&&Boolean(auth.sessionKey)&&Boolean(alert)&&saved?.sessionKey===auth.sessionKey&&saved.userId===data.userId;
-   return {shouldShowBanner:false,shouldShowList:enabled&&!data.voiceOnly,
-    shouldPlaySound:enabled&&settings.sound&&!settings.voiceAssistance&&!data.voiceOnly,shouldSetBadge:false};
+   const alert=parsePushVehicleAlert(notification.request.content.data);
+   const visible=Boolean(alert&&!alert.voiceOnly&&auth.sessionKey&&settings.alertNotification&&saved?.sessionKey===auth.sessionKey&&saved.userId===alert.userId);
+   return {shouldShowBanner:false,shouldShowList:visible,
+    shouldPlaySound:visible&&settings.sound&&!settings.voiceAssistance,shouldSetBadge:false};
   }});
   const listener=Notifications.addNotificationReceivedListener(notification=>{
    if(notification.request.content.data?.localAlert)return;
-   void receive(notification.request.content.data).catch(()=>{});
+   void receive(parsePushVehicleAlert(notification.request.content.data)).catch(()=>{});
   });stopReceived=()=>listener.remove();
  }
  let fleetSignature='';

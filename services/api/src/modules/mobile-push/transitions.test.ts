@@ -20,7 +20,7 @@ beforeAll(async()=>{
  CREATE TABLE device_status(device_id uuid,state device_connection_state,updated_at timestamptz DEFAULT now(),state_since_at timestamptz,current_ignition boolean,current_speed real,current_gps_valid boolean,current_charging boolean,current_voltage_level integer,current_gsm_signal integer,current_gps_on boolean,status_reported_at timestamptz);
  CREATE TABLE vehicle_device_assignments(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),vehicle_id uuid,device_id uuid,assigned_at timestamptz,unassigned_at timestamptz);
  CREATE TABLE locations(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),vehicle_id uuid,device_id uuid,server_received_at timestamptz,gps_valid boolean,latitude double precision,longitude double precision,metadata jsonb);
- CREATE TABLE refresh_tokens(user_id uuid,token_hash text,revoked_at timestamptz,expires_at timestamptz);
+ CREATE TABLE refresh_tokens(user_id uuid,session_id uuid NOT NULL DEFAULT gen_random_uuid(),token_hash text,revoked_at timestamptz,expires_at timestamptz);
  CREATE TABLE mobile_vehicle_notification_preferences(user_id uuid,vehicle_id uuid,muted boolean,updated_at timestamptz DEFAULT now());
  CREATE TABLE geofences(id uuid PRIMARY KEY);`);
  for(const name of ['007_alerts_and_announcements.sql','025_mobile_voice_push.sql','026_mobile_cached_voice.sql','029_parking_mode.sql','030_parking_reference_accuracy.sql','038_tracker_power_and_gps_receipt.sql','040_live_vehicle_status_events.sql'])await state.db.exec(await readFile(new URL(`../../../../../database/migrations/${name}`,import.meta.url),'utf8'));
@@ -68,8 +68,31 @@ it('rechecks logout before sending queued pushes',async()=>{
  await state.db!.query("UPDATE device_status SET state='MOVING',state_since_at=clock_timestamp()");await collectMotionTransitions(()=>{});
  const fetcher=vi.fn();
  await state.db!.query('UPDATE refresh_tokens SET revoked_at=now()');
+ await state.db!.query("INSERT INTO refresh_tokens(user_id,token_hash,expires_at) VALUES($1,'different-login',now()+interval '1 day')",[user]);
  await flushPushOutbox(fetcher);expect(fetcher).not.toHaveBeenCalled();
  expect((await state.db!.query('SELECT sent_at FROM mobile_push_outbox')).rows[0]).toMatchObject({sent_at:expect.any(Date)});
+});
+it('delivers a real motion event through socket and push after the same session rotates its refresh token',async()=>{
+ await state.db!.query("UPDATE refresh_tokens SET revoked_at=now() WHERE token_hash='session'");
+ await state.db!.query("INSERT INTO refresh_tokens(user_id,session_id,token_hash,expires_at) SELECT user_id,session_id,'rotated',now()+interval '1 day' FROM refresh_tokens WHERE token_hash='session'");
+ await state.db!.query("UPDATE device_status SET state='MOVING',state_since_at=clock_timestamp()");
+ const emit=vi.fn();
+ await collectMotionTransitions(emit);
+ expect(emit).toHaveBeenCalledWith(user,expect.objectContaining({eventType:'VEHICLE_RUNNING',vehicleNumber:'TEST-42'}));
+ const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({data:[{status:'ok',id:'ticket'}]}),{status:200}));
+ await flushPushOutbox(fetcher);
+ expect(fetcher).toHaveBeenCalledOnce();
+});
+it('keeps live alerts enabled when Expo reports an unregistered Android token',async()=>{
+ await state.db!.query("UPDATE device_status SET state='MOVING',state_since_at=clock_timestamp()");
+ await collectMotionTransitions(()=>{});
+ const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({data:[{status:'error',details:{error:'DeviceNotRegistered'}}]}),{status:200}));
+ await flushPushOutbox(fetcher);
+ expect((await state.db!.query('SELECT enabled,expo_token FROM mobile_push_devices')).rows).toEqual([{enabled:true,expo_token:null}]);
+ expect((await state.db!.query('SELECT last_error FROM mobile_push_outbox')).rows[0]).toMatchObject({last_error:'Expo push ticket: DeviceNotRegistered'});
+ await state.db!.query("UPDATE device_status SET state='STOPPED',state_since_at=clock_timestamp()");
+ const emit=vi.fn();await collectMotionTransitions(emit);
+ expect(emit).toHaveBeenCalledWith(user,expect.objectContaining({eventType:'VEHICLE_STOPPED'}));
 });
 it('honors notification permission and per-vehicle mute',async()=>{
  const emit=vi.fn();state.allow=false;await collectTransitions(emit);

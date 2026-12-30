@@ -33,6 +33,21 @@ beforeAll(async()=>{
 },30000);
 afterAll(async()=>state.db?.close());
 describe('persisted mobile roles and ownership',()=>{
+ it('returns vehicle billing dates from the authenticated fleet, including vehicles without dates',async()=>{
+  await state.db!.query("UPDATE vehicles SET billing_start='2025-06-10',billing_due='2027-06-09' WHERE id=$1",[vehicle]);
+  const blankVehicle=randomUUID();
+  await state.db!.query("INSERT INTO vehicles(id,vehicle_number,owner_id) VALUES($1,'OWN-NO-DATES',$2)",[blankVehicle,client]);
+  try{
+   await request(app).get('/api/v1/mobile/vehicle-subscriptions').expect(401);
+   const result=await call('get',`/mobile/vehicle-subscriptions?userId=${foreign}`).expect(200);
+   expect(result.body.data).toEqual(expect.arrayContaining([
+    {id:vehicle,vehicle_number:'OWN-1',billing_start:'2025-06-10',billing_due:'2027-06-09'},
+    {id:blankVehicle,vehicle_number:'OWN-NO-DATES',billing_start:null,billing_due:null},
+   ]));
+   expect(result.body.data).toHaveLength(2);
+   expect(result.body.nextCursor).toBeNull();
+  }finally{await state.db!.query('DELETE FROM vehicles WHERE id=$1',[blankVehicle]);}
+ });
  it('shows only the direct parent contact, ignoring forged IDs and never falling back to root details',async()=>{
   const root=(await state.db!.query<{owner_id:string}>('SELECT owner_id FROM users WHERE id=$1',[admin])).rows[0].owner_id;
   await state.db!.query("UPDATE users SET name='RI Support',mobile='9999999999',avatar_url='https://example.test/root.png' WHERE id=$1",[root]);

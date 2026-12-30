@@ -4,7 +4,7 @@ import * as Speech from 'expo-speech';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {AppState,Platform} from 'react-native';
 import {tokenStorage} from '../storage/tokens';
-import {parseVehicleAlert,spokenAlert} from './events';
+import {parsePushVehicleAlert,parseVehicleAlert,spokenAlert} from './events';
 export const VOICE_TASK='fleet-vehicle-voice';
 export const PUSH_SESSION='fleet.push.session.v1';
 let claims:Promise<unknown>=Promise.resolve();
@@ -22,9 +22,7 @@ export function claimAlert(id:string,channel:'voice'|'popup'){const result=claim
 if(Platform.OS==='android'&&isNativePushAvailable()&&!TaskManager.isTaskDefined(VOICE_TASK))TaskManager.defineTask(VOICE_TASK,async({data,error})=>{
  if(error||!data)return;
  const task=data as {data?:unknown;notification?:{request?:{content?:{data?:unknown}}}};
- let payload=task.notification?.request?.content?.data??task.data;
- if(payload&&typeof payload==='object'&&'dataString' in payload){try{payload=JSON.parse(String(payload.dataString));}catch{return;}}
- const alert=parseVehicleAlert(payload);
+ const alert=parsePushVehicleAlert(task.notification?.request?.content?.data)??parsePushVehicleAlert(task.data);
  if(!alert?.voiceOnly||AppState.currentState==='active')return;
  const saved=JSON.parse(await AsyncStorage.getItem(PUSH_SESSION)??'null');
  const auth=JSON.parse(await tokenStorage.getItem('fleet.auth.tokens')??'null');

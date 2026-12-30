@@ -107,7 +107,7 @@ export default function SettingsScreen() {
 
         <View style={styles.section}>
           <Text style={styles.optionLabel}>{pushStatus}</Text>
-          <Text style={{fontSize:12,color:'#64748b',marginTop:6}}>Voice reads new started, stopped and idle alerts. Installed builds use spoken notification sounds when closed. iPhone prepares each vehicle’s voice files while open; Android also attempts to read the full number in the background. Phone silent mode and notification permissions apply.</Text>
+          <Text style={{fontSize:12,color:'#64748b',marginTop:6}}>Voice reads new vehicle alerts while the app is open. When the app is closed, phone notification settings control the alert sound.</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="Test voice alerts" onPress={()=>voiceQueue.add('Vehicle voice alerts are working.')} style={{paddingVertical:12}}><Text style={{color:'#0f766e',fontWeight:'700'}}>Test voice</Text></Pressable>
         </View>
         {/* Landing Page Section */}

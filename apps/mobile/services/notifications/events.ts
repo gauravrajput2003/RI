@@ -15,6 +15,15 @@ export function parseVehicleAlert(value:unknown):VehicleAlert|null {
  if(!Number.isFinite(age)||age< -60000||age>300000)return null;
  return row as unknown as VehicleAlert;
 }
+export function parsePushVehicleAlert(value:unknown):VehicleAlert|null {
+ const direct=parseVehicleAlert(value);
+ if(direct)return direct;
+ if(!value||typeof value!=='object')return null;
+ const {dataString,body}=value as {dataString?:unknown;body?:unknown};
+ const serialized=typeof dataString==='string'?dataString:body;
+ if(typeof serialized!=='string')return null;
+ try{return parseVehicleAlert(JSON.parse(serialized));}catch{return null;}
+}
 const listeners=new Set<(payload:unknown)=>void>();
 export function publishMobileAlert(payload:unknown){for(const listener of listeners)listener(payload);}
 export function subscribeMobileAlerts(listener:(payload:unknown)=>void){listeners.add(listener);return()=>{listeners.delete(listener);};}

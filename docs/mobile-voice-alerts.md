@@ -33,7 +33,7 @@ not keep a switched-off development laptop receiving tracker packets.
 
 ## Android: Firebase and EAS credentials
 
-Current application ID: **com.example.fleettracker**.
+Current Android application ID: **com.jslab.ri**.
 EAS project ID: **5ac0ec99-50ce-4d78-b243-c7272a664fd4**.
 
 1. Open https://console.firebase.google.com/ and select/create the project's
@@ -61,11 +61,11 @@ EAS project ID: **5ac0ec99-50ce-4d78-b243-c7272a664fd4**.
 6. Make the client google-services.json available to EAS as a secret file variable:
 
    ```powershell
-   npx eas-cli@latest env:create --environment preview --name GOOGLE_SERVICES_JSON --type file --visibility secret --value ./google-services.json
+   npx eas-cli@latest env:create --environment production --name GOOGLE_SERVICES_JSON --type file --visibility secret --value ./google-services.json
    ```
 
-   Repeat for the production environment when building for release. The app config
-   uses `GOOGLE_SERVICES_JSON` when EAS supplies that file path. If the variable
+   Both the preview and production build profiles use this EAS environment. The
+   app config uses `GOOGLE_SERVICES_JSON` when EAS supplies that file path. If the variable
    already exists, update it instead of creating another one.
 7. Build a new APK containing the notification channels, speech packages and sounds:
 

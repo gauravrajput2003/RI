@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { PERMISSIONS as P, hasEffectivePermission, type PermissionKey } from '@fleet/shared-types';
 import { type AuthRequest, authorize } from '../middleware/auth.js';
 import { effectivePermissions } from '../modules/authorization/permissions.js';
+import { userScopeCte } from '../modules/authorization/scope.js';
 import { findVehicle, latestLocation } from '../modules/vehicles/repository.js';
 import { spendableSql } from '../modules/coins/management.js';
 import { sealPassword } from '../modules/auth/password-recovery.js';
@@ -32,6 +33,17 @@ async function visible(req: AuthRequest) {
 }
 export const mobileApi: RouterType = Router();
 mobileApi.use(authorize('ADMIN', 'CLIENT', 'SUPER_ADMIN'));
+mobileApi.get('/vehicle-subscriptions',permission(P.subscriptionView),route(async(req,res)=>{
+ const {cursor}=z.object({cursor:z.string().uuid().optional()}).parse(req.query);
+ const {rows}=await query<{id:string;vehicle_number:string;billing_start:string|null;billing_due:string|null}>(`${userScopeCte}
+  SELECT v.id,v.vehicle_number,to_char(v.billing_start,'YYYY-MM-DD') AS billing_start,to_char(v.billing_due,'YYYY-MM-DD') AS billing_due
+  FROM vehicles v JOIN user_scope scope ON scope.id=v.owner_id
+  WHERE v.deleted_at IS NULL AND ($2::uuid IS NULL OR v.id>$2)
+  ORDER BY v.id LIMIT 101`,[req.user!.id,cursor??null]);
+ const data=rows.slice(0,100);
+ res.setHeader('Cache-Control','no-store');
+ res.json({success:true,data,nextCursor:rows.length>100?data.at(-1)?.id:null});
+}));
 const pushDeviceBody=z.object({installationId:z.string().uuid(),expoToken:z.string().regex(/^(ExponentPushToken|ExpoPushToken)\[[A-Za-z0-9_-]+\]$/).nullable(),platform:z.enum(['android','ios','web']),refreshToken:z.string().min(1),enabled:z.boolean(),sound:z.boolean(),vibration:z.boolean(),voice:z.boolean(),voiceVehicles:z.array(z.string().uuid()).max(5000).default([])});
 mobileApi.put('/push-device',permission(P.notificationsView),route(async(req,res)=>{
  const body=pushDeviceBody.parse(req.body),hash=refreshHash(body.refreshToken);

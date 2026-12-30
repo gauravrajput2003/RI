@@ -68,10 +68,11 @@ describe('real-mode user-facing data',()=>{
     const screen=await render(<Profile/>);expect(screen).toContain('Profile unavailable');expect(screen).not.toContain('HUNAR');expect(screen).not.toContain('poobun');
     boundary.demoMode=true;expect(await render(<Profile/>)).toContain('HUNAR SMART WORLD');
   });
-  it('renders only returned account subscriptions and keeps missing dates unavailable',async()=>{
-    expect(await render(<Subscription/>)).toContain('No subscriptions available');
-    boundary.subscriptions.data=[{id:'s',plan:'Returned plan',status:'paused',starts_at:null,ends_at:null}];
-    const screen=await render(<Subscription/>);expect(screen).toContain('Returned plan');expect(screen).toContain('paused');expect(screen).toContain('Unavailable');expect(screen).not.toContain('HR12');
+  it('renders real vehicle billing dates as calendar dates and labels unset dates',async()=>{
+    expect(await render(<Subscription/>)).toContain('No vehicles on this account');
+    boundary.subscriptions.data=[{id:'s',vehicle_number:'REAL-ONE',billing_start:'2025-06-10',billing_due:null}];
+    const screen=await render(<Subscription/>);expect(screen).toContain('REAL-ONE');expect(screen).toContain('10-06-2025');expect(screen).toContain('Not set');expect(screen).not.toContain('HR12');
+    Object.assign(boundary.subscriptions,{data:undefined});
     boundary.subscriptions.isError=true;expect(await render(<Subscription/>)).toContain('Subscriptions unavailable');
   });
   it('retains explicitly selected demo vehicles/subscriptions',async()=>{

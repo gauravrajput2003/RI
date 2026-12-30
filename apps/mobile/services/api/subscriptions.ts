@@ -1,12 +1,19 @@
 import { z } from 'zod';
 import { api } from './client';
 
-const subscriptions = z.array(z.object({
-  id: z.string(), plan: z.string(), status: z.string(),
-  starts_at: z.string().datetime({ offset: true }).nullable(),
-  ends_at: z.string().datetime({ offset: true }).nullable(),
-}));
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable();
+const subscriptions = z.object({
+  data: z.array(z.object({ id: z.string().uuid(), vehicle_number: z.string(), billing_start: date, billing_due: date })),
+  nextCursor: z.string().uuid().nullable(),
+});
 export async function getSubscriptions(signal?: AbortSignal) {
-  const response = await api.get('/subscriptions', { params: { limit: 100 }, signal });
-  return subscriptions.parse(response.data.data);
+  const vehicles: z.infer<typeof subscriptions>['data'] = [];
+  let cursor: string | null = null;
+  do {
+    const response = await api.get('/mobile/vehicle-subscriptions', { params: { cursor }, signal });
+    const page = subscriptions.parse(response.data);
+    vehicles.push(...page.data);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return vehicles;
 }

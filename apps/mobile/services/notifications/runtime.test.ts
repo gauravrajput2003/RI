@@ -7,7 +7,8 @@ vi.mock('expo-device',()=>({isDevice:true}));
 vi.mock('expo',()=>({requireOptionalNativeModule:()=>null}));
 vi.mock('expo-task-manager',()=>({isTaskDefined:()=>false,defineTask:(_name:string,task:typeof state.backgroundTask)=>{state.backgroundTask=task}}));
 vi.mock('expo-speech',()=>({speak:state.speak,stop:state.stop}));
-vi.mock('./native',()=>({isNativePushAvailable:()=>true,loadNativeNotifications:()=>({AndroidImportance:{HIGH:4},setNotificationChannelAsync:vi.fn().mockResolvedValue(undefined),getPermissionsAsync:vi.fn().mockResolvedValue({granted:true}),getExpoPushTokenAsync:vi.fn().mockResolvedValue({data:'ExpoPushToken[test]'}),registerTaskAsync:vi.fn().mockResolvedValue(undefined),setNotificationHandler:vi.fn(),addNotificationReceivedListener:(fn:typeof state.received)=>{state.received=fn;return{remove:vi.fn()};},unregisterForNotificationsAsync:state.unregister,dismissAllNotificationsAsync:vi.fn().mockResolvedValue(undefined)})}));
+const native=vi.hoisted(()=>({getPushToken:vi.fn().mockResolvedValue({data:'ExpoPushToken[test]'}),registerTask:vi.fn().mockResolvedValue(undefined)}));
+vi.mock('./native',()=>({isNativePushAvailable:()=>true,loadNativeNotifications:()=>({AndroidImportance:{HIGH:4},setNotificationChannelAsync:vi.fn().mockResolvedValue(undefined),getPermissionsAsync:vi.fn().mockResolvedValue({granted:true}),getExpoPushTokenAsync:native.getPushToken,registerTaskAsync:native.registerTask,setNotificationHandler:vi.fn(),addNotificationReceivedListener:(fn:typeof state.received)=>{state.received=fn;return{remove:vi.fn()};},unregisterForNotificationsAsync:state.unregister,dismissAllNotificationsAsync:vi.fn().mockResolvedValue(undefined)})}));
 vi.mock('../api/client',()=>({api:{put:state.put}}));
 vi.mock('../api/vehicles',()=>({getVehicles:vi.fn()}));
 vi.mock('../storage/tokens',()=>({tokenStorage:{getItem:async()=>JSON.stringify({sessionKey:state.auth.sessionKey})}}));
@@ -27,9 +28,25 @@ it('registers preferences and speaks a socket/push event once with the real regi
  expect(state.put).toHaveBeenCalledWith('/mobile/push-device',expect.objectContaining({voice:true,enabled:true,platform:'android',refreshToken:'refresh'}));
  const alert={id:'one',vehicleId:'bike',vehicleNumber:'AB12',eventType:'VEHICLE_RUNNING',message:'Vehicle AB12 has started.',occurredAt:new Date().toISOString()};
  publishMobileAlert(alert);await vi.advanceTimersByTimeAsync(1);
- state.received!({request:{content:{data:{...alert,userId:'client'}}}});await vi.advanceTimersByTimeAsync(1);
+ state.received!({request:{content:{data:{dataString:JSON.stringify({...alert,userId:'client'})}}}});await vi.advanceTimersByTimeAsync(1);
  expect(state.speak).toHaveBeenCalledOnce();expect(state.speak.mock.calls[0][0]).toBe('Vehicle A B 1 2 has started.');
  expect(state.vibrate).toHaveBeenCalledOnce();expect(useNotificationStore.getState().alert?.id).toBe('one');
+});
+it('shows and speaks a real foreground alert when Android push token setup fails',async()=>{
+ native.getPushToken.mockRejectedValueOnce(new Error('FCM unavailable'));
+ stop=startNotificationRuntime();await vi.advanceTimersByTimeAsync(500);
+ expect(state.put).toHaveBeenCalledWith('/mobile/push-device',expect.objectContaining({expoToken:null,enabled:true}));
+ expect(useNotificationStore.getState().status).toContain('Phone push setup could not be refreshed');
+ publishMobileAlert({id:'foreground',vehicleId:'bike',vehicleNumber:'AB12',eventType:'VEHICLE_RUNNING',message:'Vehicle AB12 has started.',occurredAt:new Date().toISOString()});
+ await vi.advanceTimersByTimeAsync(1);
+ expect(useNotificationStore.getState().alert?.id).toBe('foreground');
+ expect(state.speak).toHaveBeenCalledOnce();
+});
+it('registers Android visual push even when the background voice task cannot start',async()=>{
+ native.registerTask.mockRejectedValueOnce(new Error('Voice task unavailable'));
+ stop=startNotificationRuntime();await vi.advanceTimersByTimeAsync(500);
+ expect(state.put).toHaveBeenCalledWith('/mobile/push-device',expect.objectContaining({expoToken:'ExpoPushToken[test]',enabled:true,voice:true}));
+ expect(useNotificationStore.getState().status).toContain('Full vehicle-number speech is unavailable');
 });
 it('speaks a rapid idle-to-running burst in full, once per transition',async()=>{
  stop=startNotificationRuntime();await vi.advanceTimersByTimeAsync(500);
@@ -51,7 +68,7 @@ it('serializes background speech and ignores duplicate deliveries',async()=>{
  const base={vehicleId:'bike',userId:'client',voiceOnly:true,vehicleNumber:'AB12',occurredAt:new Date().toISOString()};
  const idle={...base,id:'idle-bg',eventType:'VEHICLE_IDLE',message:'Vehicle AB12 is idle.'};
  const running={...base,id:'run-bg',eventType:'VEHICLE_RUNNING',message:'Vehicle AB12 has started.'};
- const tasks=[idle,idle,running].map(alert=>state.backgroundTask!({data:{data:alert}}));
+ const tasks=[idle,idle,running].map(alert=>state.backgroundTask!({data:{data:{dataString:JSON.stringify(alert)}}}));
  await vi.advanceTimersByTimeAsync(3001);
  expect(state.speak).toHaveBeenCalledOnce();
  state.speak.mock.calls[0][1].onDone();

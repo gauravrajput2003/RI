@@ -1,4 +1,5 @@
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { demoSubscriptions } from '../../features/demo/data';
@@ -8,22 +9,27 @@ import { config } from '../../constants/config';
 import { getSubscriptions } from '../../services/api/subscriptions';
 import { Loading, ErrorState } from '../../components/StateViews';
 
-export default function SubscriptionScreen() {
-  const query = useQuery({ queryKey: ['subscriptions'], queryFn: ({ signal }) => getSubscriptions(signal), enabled: !config.demoMode, retry: 1 });
-  // Real subscriptions belong to the account; the API provides no vehicle link.
-  const subscriptions: (SubscriptionRecord & { status?: string })[] = config.demoMode ? demoSubscriptions : (query.data ?? []).map((item, index) => ({
-    id: item.id, badgeIndex: index + 1, vehicle_number: item.plan, status: item.status,
-    subscriptionStart: item.starts_at ? new Date(item.starts_at).toLocaleDateString() : 'Unavailable',
-    subscriptionDue: item.ends_at ? new Date(item.ends_at).toLocaleDateString() : 'Unavailable',
-  }));
+function billingDate(date: string | null) {
+  return date ? date.split('-').reverse().join('-') : 'Not set';
+}
 
-  const renderItem = ({ item }: { item: SubscriptionRecord & { status?: string } }) => (
+export default function SubscriptionScreen() {
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const query = useQuery({ queryKey: ['vehicle-subscriptions'], queryFn: ({ signal }) => getSubscriptions(signal), enabled: !config.demoMode, retry: 1 });
+  const subscriptions: SubscriptionRecord[] = config.demoMode ? demoSubscriptions : (query.data ?? []).map((item, index) => ({
+    id: item.id, badgeIndex: index + 1, vehicle_number: item.vehicle_number,
+    subscriptionStart: billingDate(item.billing_start), subscriptionDue: billingDate(item.billing_due),
+  }));
+  const visible = subscriptions.filter(item => item.vehicle_number.toLowerCase().includes(search.trim().toLowerCase()));
+
+  const renderItem = ({ item }: { item: SubscriptionRecord }) => (
     <View style={styles.card}>
       <View style={styles.cardHeader}>
         <View style={styles.badge}>
           <Text style={styles.badgeText}>{item.badgeIndex}</Text>
         </View>
-        <View><Text style={styles.vehicleNumber}>{item.vehicle_number}</Text>{item.status ? <Text>{item.status}</Text> : null}</View>
+        <Text style={styles.vehicleNumber}>{item.vehicle_number}</Text>
       </View>
       <View style={styles.divider} />
       <View style={styles.cardBody}>
@@ -45,21 +51,29 @@ export default function SubscriptionScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Go back"
-          onPress={() => router.replace('/(app)')}
+          onPress={() => router.canGoBack() ? router.back() : router.replace('/(app)')}
           hitSlop={10}
           style={styles.backButton}
         >
           <Feather name="arrow-left" size={24} color="#111" />
         </Pressable>
         <Text style={styles.headerTitle}>Subscription</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Filter by vehicle" accessibilityState={{expanded:filterOpen}}
+          hitSlop={10} style={styles.filterButton} onPress={() => {setFilterOpen(!filterOpen);if(filterOpen)setSearch('');}}>
+          <Feather name="filter" size={22} color={filterOpen ? '#b91c1c' : '#172b3d'} />
+        </Pressable>
       </View>
+      {filterOpen && <TextInput accessibilityLabel="Vehicle number" placeholder="Search vehicle number" autoCapitalize="characters"
+        value={search} onChangeText={setSearch} style={styles.search} />}
 
-      {!config.demoMode && query.isLoading ? <Loading message="Loading subscriptions…" /> : !config.demoMode && query.isError ? <ErrorState message="Subscriptions unavailable" retry={() => query.refetch()} /> : <FlatList
-        data={subscriptions}
+      {!config.demoMode && query.isLoading ? <Loading message="Loading subscriptions…" /> : !config.demoMode && query.isError && !query.data ? <ErrorState message="Subscriptions unavailable" retry={() => query.refetch()} /> : <FlatList
+        data={visible}
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
         contentContainerStyle={styles.list}
-        ListEmptyComponent={<Text>No subscriptions available.</Text>}
+        refreshing={!config.demoMode && query.isRefetching}
+        onRefresh={config.demoMode ? undefined : () => { void query.refetch(); }}
+        ListEmptyComponent={<Text style={styles.empty}>{search.trim() ? 'No vehicles match your search.' : 'No vehicles on this account.'}</Text>}
       />}
     </View>
   );
@@ -84,10 +98,14 @@ const styles = StyleSheet.create({
     marginRight: 16,
   },
   headerTitle: {
+    flex: 1,
     fontSize: 20,
     fontWeight: '700',
     color: '#111827',
   },
+  filterButton: {padding: 8},
+  search: {backgroundColor: '#fff', marginHorizontal: 14, marginTop: 12, padding: 12, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10, color: '#0f172a'},
+  empty: {color: '#475569', padding: 12},
   list: {
     padding: 14,
   },
@@ -108,15 +126,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingRight: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
   },
   badge: {
     backgroundColor: '#ef4444',
     paddingHorizontal: 16,
     paddingVertical: 6,
-    borderTopLeftRadius: 10,
-    borderBottomRightRadius: 16,
-    borderTopRightRadius: 16,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
     minWidth: 40,
@@ -135,13 +152,12 @@ const styles = StyleSheet.create({
   divider: {
     height: 1,
     backgroundColor: '#f1f5f9',
-    marginVertical: 10,
   },
   cardBody: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingBottom: 14,
+    paddingVertical: 14,
   },
   dateCol: {
     flex: 1,
