@@ -62,6 +62,14 @@ it('speaks a rapid idle-to-running burst in full, once per transition',async()=>
  state.speak.mock.calls[0][1].onDone();
  expect(state.speak.mock.calls.map(call=>call[0])).toEqual(['Vehicle A B 1 2 is idle.','Vehicle A B 1 2 has started.']);
 });
+it('shows and speaks an overspeed warning from live vehicle alerts',async()=>{
+ stop=startNotificationRuntime();await vi.advanceTimersByTimeAsync(500);
+ const alert={id:'overspeed',vehicleId:'bike',vehicleNumber:'AB12',eventType:'VEHICLE_OVERSPEED',
+  message:'Vehicle AB12 is overspeeding at 48 km/h.',occurredAt:new Date().toISOString()};
+ publishMobileAlert(alert);await vi.advanceTimersByTimeAsync(1);
+ expect(useNotificationStore.getState().alert).toMatchObject(alert);
+ expect(state.speak.mock.calls[0][0]).toBe('Vehicle A B 1 2 is overspeeding at 48 km/h.');
+});
 it('serializes background speech and ignores duplicate deliveries',async()=>{
  stop=startNotificationRuntime();await vi.advanceTimersByTimeAsync(500);
  state.appState='background';

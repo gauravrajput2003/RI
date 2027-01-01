@@ -19,14 +19,16 @@ import {checkPushReceipts,collectMotionTransitions,collectPowerCuts,collectTrans
 
 const server=createServer(app); export const io=new Server(server,{cors:{origin:env.CORS_ORIGINS.split(',')}});
 configureSockets(io,vehicleAuthorizer);
+const emitMobileAlert=(userId:string,payload:Record<string,unknown>)=>io.to(`user:${userId}`).emit('mobile:vehicle-alert',payload);
 app.locals.publishVehicleLocation=async(vehicleId:string,payload:Record<string,unknown>)=>{
   const activity=(await publishedVehicleActivity(vehicleId)).rows[0];
-  if(activity){const combined:Record<string,unknown>={...payload,...activity,ignition:payload.ignition??(activity as typeof activity & {current_ignition?:boolean|null}).current_ignition??null,fleet_status:activity.state==='MOVING'?'RUNNING':activity.state};const published=env.ADDRESS_SOURCE==='cell'?(await displayedAddresses([combined]))[0]:combined;await publishVehicleLocation(io,vehicleId,published);for(const notification of await processVehicleTelemetry(vehicleId,combined as TelemetryAlertInput))if(!isMotionAlert(notification.eventType))await publishVehicleNotification(io,vehicleId,notification as unknown as Record<string,unknown>)}
+  if(activity){const combined:Record<string,unknown>={...payload,...activity,ignition:payload.ignition??(activity as typeof activity & {current_ignition?:boolean|null}).current_ignition??null,fleet_status:activity.state==='MOVING'?'RUNNING':activity.state};const published=env.ADDRESS_SOURCE==='cell'?(await displayedAddresses([combined]))[0]:combined;await publishVehicleLocation(io,vehicleId,published);
+   const telemetry={...combined,speed:payload.speed} as TelemetryAlertInput;
+   for(const notification of await processVehicleTelemetry(vehicleId,telemetry,emitMobileAlert))if(!isMotionAlert(notification.eventType))await publishVehicleNotification(io,vehicleId,notification as unknown as Record<string,unknown>)}
 };
 app.locals.publishParkingState=(vehicleId:string,payload:Record<string,unknown>)=>publishVehicleParking(io,vehicleId,payload);
 const unreachableSweep=setInterval(()=>{void processUnreachableVehicles().then(async notifications=>{for(const notification of notifications)await publishVehicleNotification(io,notification.vehicleId,notification as unknown as Record<string,unknown>)}).catch(error=>logger.error({err:error},'unreachable alert sweep failed'))},60_000);unreachableSweep.unref();
 const subscriptionSweep=setInterval(()=>{void processSubscriptionAlerts().then(async notifications=>{for(const notification of notifications)await publishUserNotification(io,notification.recipientUserId,notification as unknown as Record<string,unknown>)}).catch(error=>logger.error({err:error},'subscription alert sweep failed'))},60_000);subscriptionSweep.unref();
-const emitMobileAlert=(userId:string,payload:Record<string,unknown>)=>io.to(`user:${userId}`).emit('mobile:vehicle-alert',payload);
 let motionBusy=false;
 const motionSweep=setInterval(()=>{
  if(motionBusy)return;
