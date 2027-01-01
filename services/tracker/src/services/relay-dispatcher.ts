@@ -7,6 +7,7 @@ import {TrackerSockets,type TrackerBinding} from '../transport/tracker-sockets.j
 import {relayModelCommand,relayWireEvidence,redactRelayReply,type RelayModels} from './relay-models.js';
 import {relayProfileCanonical,relayProfileFormat,validateProbeProfiles} from '@fleet/shared-types';
 import {heartbeatRelayInfo} from '../protocols/gt06/heartbeat.js';
+import {LocationQuery} from './location-query.js';
 
 type Binding=TrackerBinding;
 interface Command {id:string;vehicle_id:string;device_id:string;actor_id:string;owner_id:string;assignment_id:string;connection_id:string;command_profile:string;action:RelayAction;server_flag:string;dispatch_before:Date;expires_at:Date;status:string;expected_response:string|null;probe_profile:string|null;probe_profile_digest:string|null}
@@ -14,7 +15,10 @@ const snapshot=async(client:PoolClient,id:string)=>(await client.query<{snapshot
 
 export class RelayDispatcher {
  readonly instanceId=randomUUID();private bindings=new TrackerSockets();private busy=false;private bindingWork=new Map<string,Promise<void>>();
- constructor(private pool:Pool,private onError:(error:unknown)=>void=()=>{},private log:(fields:Record<string,unknown>,message:string)=>void=()=>{},private models:RelayModels={},private profileKey=''){}
+ readonly locationQuery:LocationQuery;
+ constructor(private pool:Pool,private onError:(error:unknown)=>void=()=>{},private log:(fields:Record<string,unknown>,message:string)=>void=()=>{},private models:RelayModels={},private profileKey=''){
+  this.locationQuery=new LocationQuery(pool,this.bindings,this.instanceId);
+ }
  async bind(deviceId:string,connectionId:string,protocol:string,socket:Socket,imei=deviceId){
   const binding={imei,deviceId,connectionId,protocol,socket},previous=this.bindings.replace(binding);
   this.log({imei,deviceId,connectionId,previousConnectionId:previous?.connectionId},previous&&previous.socket!==socket?'tracker registry replaced':'tracker registry bound');
@@ -99,6 +103,7 @@ export class RelayDispatcher {
  async receive(connectionId:string,frame:Buffer){
   const b=this.bindings.byConnection(connectionId);
   if(!b||b.protocol!=='GT06')return false;const reply=decodeCommandReply(frame);if(!reply)return false;
+  if(this.locationQuery.receive(connectionId,reply)||/^(?:DWXX|Lat:)/i.test(reply.text))return true;
   const found=(await this.pool.query<Command>("SELECT * FROM vehicle_relay_commands WHERE device_id=$1 AND connection_id=$2 AND server_flag=$3 AND status='sent'",[b.deviceId,connectionId,reply.serverFlag])).rows[0];
   const evidence=redactRelayReply(this.models,reply.text,frame.toString('hex'));
   this.log({imei:b.imei,connectionId,commandId:found?.id,serverFlag:reply.serverFlag,...evidence,matched:Boolean(found)},'relay inbound response');

@@ -3,8 +3,15 @@ import {crc16X25,validGt06CommandFrame,gt06ProtocolOffset} from './parser.js';
 
 /** Concox GT06 v1.8.1 §§6.1–6.5. No passwords or arbitrary command input. */
 export function encodeRelay(action:RelayAction,serverFlag:number,options:{text?:string;serial?:number;languageField?:boolean}={}){
+ return encodeCommand(options.text??(action==='lock'?'DYD#':'HFYD#'),serverFlag,options);
+}
+/** GT06-230225 §6.1 and §6.2.11.3. No language field on the outgoing query. */
+export function encodeLocationQuery(password:string,serverFlag:number){
+ if(!/^\d{6}$/.test(password))throw new Error('Expected a six-digit tracker password');
+ return encodeCommand(`DWXX,${password}#`,serverFlag,{languageField:false});
+}
+function encodeCommand(content:string,serverFlag:number,options:{serial?:number;languageField?:boolean}){
  if(!Number.isInteger(serverFlag)||serverFlag<1||serverFlag>0xffffffff)throw new Error('Invalid command correlation flag');
- const content=options.text??(action==='lock'?'DYD#':'HFYD#');
  if(!/^[\x20-\x7e]{1,240}#$/.test(content))throw new Error('Relay command must be bounded printable ASCII ending in #');
  const text=Buffer.from(content,'ascii');
  const body=Buffer.alloc(1+4+text.length+(options.languageField===false?0:2));body[0]=4+text.length;body.writeUInt32BE(serverFlag,1);text.copy(body,5);if(options.languageField!==false)body.writeUInt16BE(2,body.length-2);
