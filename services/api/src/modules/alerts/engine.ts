@@ -1,7 +1,7 @@
 import type {PoolClient} from 'pg';
 import {env} from '../../config/env.js';
 import {query,transaction} from '../../db/pool.js';
-import {unreachableEventKey,vehicleActivityJoin} from '../vehicles/activity.js';
+import {packetDeadline,unreachableEventKey,vehicleActivityJoin} from '../vehicles/activity.js';
 import type {AlertEventType} from './registry.js';
 import {randomUUID} from 'node:crypto';
 import {enqueueOverspeedAlert} from '../mobile-push/service.js';
@@ -65,8 +65,14 @@ export async function processVehicleTelemetry(vehicleId:string,input:TelemetryAl
  return notifications;
 }
 
-export async function processUnreachableVehicles(){const stale=await query<{id:string;vehicle_number:string;latitude:number|null;longitude:number|null;address:string|null;deadline:Date}>(`SELECT v.id,v.vehicle_number,l.latitude,l.longitude,NULLIF(l.metadata->>'address','') address,activity.gps_clock_at+($1::int*interval '1 minute') AS deadline FROM vehicles v ${vehicleActivityJoin}
+export async function processUnreachableVehicles(){
+ await query(`UPDATE alert_vehicle_event_state previous SET active=false,updated_at=now()
+ FROM vehicles v ${vehicleActivityJoin}
+ WHERE previous.vehicle_id=v.id AND previous.event_type='VEHICLE_UNREACHABLE' AND previous.active
+   AND v.active AND v.deleted_at IS NULL AND activity.last_seen_at IS NOT NULL
+   AND now()<=${packetDeadline('activity.packet_clock_at','$1')}`,[env.PACKET_UNREACHABLE_TIMEOUT_SECONDS]);
+ const stale=await query<{id:string;vehicle_number:string;latitude:number|null;longitude:number|null;address:string|null;deadline:Date}>(`SELECT v.id,v.vehicle_number,l.latitude,l.longitude,NULLIF(l.metadata->>'address','') address,${packetDeadline('activity.packet_clock_at','$1')} AS deadline FROM vehicles v ${vehicleActivityJoin}
  LEFT JOIN alert_vehicle_event_state previous ON previous.vehicle_id=v.id AND previous.event_type='VEHICLE_UNREACHABLE'
  LEFT JOIN LATERAL(SELECT latitude,longitude,metadata FROM locations WHERE vehicle_id=v.id ORDER BY server_received_at DESC LIMIT 1) l ON true
  WHERE v.active AND v.deleted_at IS NULL AND previous.active IS DISTINCT FROM true
-   AND activity.gps_clock_at<=now()-($1::int*interval '1 minute')`,[env.NO_SIGNAL_TIMEOUT_MINUTES]);const all:PersistedNotification[]=[];for(const vehicle of stale.rows){all.push(...await transaction(async client=>{const location={latitude:vehicle.latitude,longitude:vehicle.longitude,address:vehicle.address};const out=await transition(client,vehicle.id,{type:'VEHICLE_UNREACHABLE',active:true,message:`Vehicle ${vehicle.vehicle_number} is Unreachable. No GPS data received for ${env.NO_SIGNAL_TIMEOUT_MINUTES} minutes.`,dedupKey:unreachableEventKey(vehicle.id,vehicle.deadline)},vehicle.deadline,location);await transition(client,vehicle.id,{type:'VEHICLE_ONLINE',active:false,message:''},new Date(),location);return out}))}return all}
+   AND now()>${packetDeadline('activity.packet_clock_at','$1')}`,[env.PACKET_UNREACHABLE_TIMEOUT_SECONDS]);const all:PersistedNotification[]=[];for(const vehicle of stale.rows){all.push(...await transaction(async client=>{const location={latitude:vehicle.latitude,longitude:vehicle.longitude,address:vehicle.address};const out=await transition(client,vehicle.id,{type:'VEHICLE_UNREACHABLE',active:true,message:`Vehicle ${vehicle.vehicle_number} is unreachable. No packets received for ${env.PACKET_UNREACHABLE_TIMEOUT_SECONDS} seconds.`,dedupKey:unreachableEventKey(vehicle.id,vehicle.deadline)},vehicle.deadline,location);await transition(client,vehicle.id,{type:'VEHICLE_ONLINE',active:false,message:''},new Date(),location);return out}))}return all}

@@ -5,7 +5,7 @@ import {beforeAll,afterAll,beforeEach,it,expect,vi} from 'vitest';
 const state=vi.hoisted(()=>({db:undefined as PGlite|undefined,allow:true}));
 vi.mock('../../db/pool.js',()=>{const query=async(sql:string,values?:unknown[])=>{const r=await state.db!.query(sql,values);return{rows:r.rows,rowCount:r.affectedRows};};return{query,transaction:async<T>(fn:(client:{query:typeof query})=>Promise<T>)=>{await state.db!.exec('BEGIN');try{const result=await fn({query});await state.db!.exec('COMMIT');return result;}catch(error){await state.db!.exec('ROLLBACK');throw error;}}};});
 vi.mock('../authorization/permissions.js',()=>({hasPermissionForUser:async()=>state.allow}));
-vi.mock('../../config/env.js',()=>({env:{NO_SIGNAL_TIMEOUT_MINUTES:30}}));
+vi.mock('../../config/env.js',()=>({env:{PACKET_UNREACHABLE_TIMEOUT_SECONDS:600}}));
 vi.mock('../../lib/logger.js',()=>({logger:{warn:vi.fn()}}));
 import {collectMotionTransitions,collectPowerCuts,collectTransitions,flushPushOutbox} from './service.js';
 import {activityQuery,vehicleActivityJoin} from '../vehicles/activity.js';
@@ -19,7 +19,7 @@ beforeAll(async()=>{
  CREATE TYPE device_connection_state AS ENUM('ONLINE','OFFLINE','MOVING','IDLE','STOPPED','UNKNOWN');
  CREATE TABLE device_status(device_id uuid,state device_connection_state,updated_at timestamptz DEFAULT now(),state_since_at timestamptz,current_ignition boolean,current_speed real,current_gps_valid boolean,current_charging boolean,current_voltage_level integer,current_gsm_signal integer,current_gps_on boolean,status_reported_at timestamptz);
  CREATE TABLE vehicle_device_assignments(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),vehicle_id uuid,device_id uuid,assigned_at timestamptz,unassigned_at timestamptz);
- CREATE TABLE locations(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),vehicle_id uuid,device_id uuid,server_received_at timestamptz,gps_valid boolean,latitude double precision,longitude double precision,metadata jsonb);
+ CREATE TABLE locations(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),vehicle_id uuid,device_id uuid,tracker_timestamp timestamptz,server_received_at timestamptz,gps_valid boolean,latitude double precision,longitude double precision,metadata jsonb);
  CREATE TABLE refresh_tokens(user_id uuid,session_id uuid NOT NULL DEFAULT gen_random_uuid(),token_hash text,revoked_at timestamptz,expires_at timestamptz);
  CREATE TABLE mobile_vehicle_notification_preferences(user_id uuid,vehicle_id uuid,muted boolean,updated_at timestamptz DEFAULT now());
  CREATE TABLE geofences(id uuid PRIMARY KEY);`);
@@ -118,23 +118,23 @@ it('does not replay a transition that happened before alerts were enabled',async
  const emit=vi.fn();await collectMotionTransitions(emit);expect(emit).not.toHaveBeenCalled();
 });
 
-it.each([['IDLE','VEHICLE_IDLE'],['STOPPED','VEHICLE_STOPPED'],['MOVING','VEHICLE_RUNNING']])('queues one recovery push when valid GPS resumes in %s',async(stateName,eventType)=>{
+it.each([['IDLE','VEHICLE_IDLE'],['STOPPED','VEHICLE_STOPPED'],['MOVING','VEHICLE_RUNNING']])('queues one recovery push when packet traffic resumes in %s',async(stateName,eventType)=>{
  const emit=vi.fn();
- await state.db!.query("UPDATE locations SET server_received_at=now()-interval '31 minutes'");
+ await state.db!.query("UPDATE devices SET last_seen_at=now()-interval '11 minutes'");
  await collectTransitions(emit);
  emit.mockClear();
- await state.db!.query("UPDATE locations SET server_received_at=now()");
+ await state.db!.query("UPDATE devices SET last_seen_at=now()");
  if(stateName!=='STOPPED')await state.db!.query('UPDATE device_status SET state=$1,state_since_at=clock_timestamp()',[stateName]);
  await collectTransitions(emit);
  await collectMotionTransitions(emit);
  await collectTransitions(emit);
  expect(emit).toHaveBeenCalledOnce();
- expect(emit).toHaveBeenCalledWith(user,expect.objectContaining({eventType,message:expect.stringContaining('GPS is back.')}));
+ expect(emit).toHaveBeenCalledWith(user,expect.objectContaining({eventType,message:expect.stringContaining('Tracker is back online.')}));
  const fetcher=vi.fn<typeof fetch>().mockImplementation(async()=>new Response(JSON.stringify({data:[{status:'ok'}]})));
  await flushPushOutbox(fetcher);
  const pushes=fetcher.mock.calls.map(call=>JSON.parse(String(call[1]?.body))[0]);
  expect(pushes.filter(push=>push.data.eventType===eventType)).toEqual([
-  expect.objectContaining({body:expect.stringContaining('GPS is back.'),sound:expect.stringMatching(/^vehicle_.*\.wav$/)}),
+  expect.objectContaining({body:expect.stringContaining('Tracker is back online.'),sound:expect.stringMatching(/^vehicle_.*\.wav$/)}),
  ]);
 });
 
@@ -163,18 +163,22 @@ it('uses the saved speed limit without a web alert rule, ignores stale or invali
  });
 });
 
-it('alerts each overdue vehicle once despite heartbeats and invalid fixes, then rearms on valid GPS',async()=>{
+it('keeps old GPS parked through a 170-second heartbeat gap, alerts once after an 11-minute silence, and rearms on heartbeat recovery',async()=>{
  const emit=vi.fn(),otherVehicle=randomUUID(),otherDevice=randomUUID();
  await state.db!.query("INSERT INTO vehicles(id,owner_id,vehicle_number) VALUES($1,$2,'TEST-43')",[otherVehicle,user]);
  await state.db!.query("INSERT INTO devices(id) VALUES($1)",[otherDevice]);
  await state.db!.query("INSERT INTO vehicle_device_assignments(vehicle_id,device_id,assigned_at) VALUES($1,$2,now()-interval '1 day')",[otherVehicle,otherDevice]);
  await state.db!.query("INSERT INTO locations(vehicle_id,device_id,server_received_at,gps_valid,latitude,longitude) VALUES($1,$2,now(),true,28,76)",[otherVehicle,otherDevice]);
  await collectTransitions(emit);
- await state.db!.query("UPDATE locations SET server_received_at=now()-interval '29 minutes'");
+ const oldGps=new Date(Date.now()-40*60_000);
+ await state.db!.query('UPDATE locations SET server_received_at=$1',[oldGps]);
+ await state.db!.query("UPDATE devices SET last_seen_at=now()-interval '170 seconds'");
+ const readStatus=async()=>(await activityQuery(`SELECT activity.* FROM vehicles v ${vehicleActivityJoin} WHERE v.id=$1`,[vehicle])).rows[0];
+ const parked=await readStatus();
+ expect(parked).toMatchObject({state:'STOPPED',unreachable:false,gps_stale:true,last_gps_at:oldGps});
  await collectTransitions(emit);
  expect(emit).not.toHaveBeenCalled();
- await state.db!.query("UPDATE locations SET server_received_at=now()-interval '30 minutes'");
- await state.db!.query("INSERT INTO locations(vehicle_id,device_id,server_received_at,gps_valid,latitude,longitude) VALUES($1,$2,now(),false,28,76),($1,$2,now(),true,0,0)",[vehicle,device]);
+ await state.db!.query("UPDATE devices SET last_seen_at=now()-interval '11 minutes'");
  await collectTransitions(emit);
  vi.resetModules();
  const restarted=await import('./service.js');
@@ -185,15 +189,17 @@ it('alerts each overdue vehicle once despite heartbeats and invalid fixes, then 
  await state.db!.query("INSERT INTO alert_configuration_events(alert_id,event_type) VALUES($1,'VEHICLE_UNREACHABLE')",[config.id]);
  expect(await processUnreachableVehicles()).toEqual([expect.objectContaining({id:emit.mock.calls.find(call=>call[1].vehicleId===vehicle)![1].id})]);
  expect((await state.db!.query("SELECT id FROM notification_history WHERE event_type='VEHICLE_UNREACHABLE'")).rows).toHaveLength(2);
- const readStatus=async()=>(await activityQuery(`SELECT activity.* FROM vehicles v ${vehicleActivityJoin} WHERE v.id=$1`,[vehicle])).rows[0];
  expect(await readStatus()).toMatchObject({state:'OFFLINE',unreachable:true});
- await state.db!.query("INSERT INTO locations(vehicle_id,device_id,server_received_at,gps_valid,latitude,longitude) VALUES($1,$2,now(),true,28,76)",[vehicle,device]);
+ await state.db!.query("UPDATE devices SET last_seen_at=now() WHERE id=$1",[device]);
  await collectTransitions(emit);
- expect(await readStatus()).toMatchObject({state:'STOPPED',unreachable:false});
+ expect(await processUnreachableVehicles()).toEqual([]);
+ expect(await readStatus()).toMatchObject({state:'STOPPED',unreachable:false,gps_stale:true,last_gps_at:oldGps});
  expect((await state.db!.query('SELECT state FROM mobile_vehicle_transitions WHERE vehicle_id=$1',[vehicle])).rows[0]).toMatchObject({state:'STOPPED'});
- await state.db!.query("UPDATE locations SET server_received_at=now()-interval '30 minutes' WHERE vehicle_id=$1",[vehicle]);
+ await state.db!.query("UPDATE devices SET last_seen_at=now()-interval '11 minutes' WHERE id=$1",[device]);
+ await collectTransitions(emit);
  await collectTransitions(emit);
  expect(emit).toHaveBeenCalledTimes(4);
+ expect(await processUnreachableVehicles()).toHaveLength(1);
  const fetcher=vi.fn(async(_url:RequestInfo|URL,_options?:RequestInit)=>new Response(JSON.stringify({data:[{status:'ok'}]}),{status:200}));
  await flushPushOutbox(fetcher);
  const data=JSON.parse(fetcher.mock.calls[0][1]!.body as string);

@@ -15,6 +15,7 @@ interface Dependencies {
  commands:Pick<RelayDispatcher,'receive'|'bind'|'unbind'>&Partial<Pick<RelayDispatcher,'heartbeat'>>;logger:Pick<Logger,'info'|'warn'>;timeoutMs:number;
  persist(location:NormalizedLocation):Promise<{deviceId:string;vehicleId:string|null}|null>;
  heartbeat(identity:string,at:Date,metadata:Record<string,unknown>):Promise<unknown>;
+ markPacketSeen?(deviceId:string,receivedAt:Date):Promise<void>;
  telemetry:{enqueue(location:NormalizedLocation):void};
  redactFrame?(frame:Buffer):string;
  /** Reply to GT06 0x12 location packets (before any database work). Default false. */
@@ -43,7 +44,11 @@ export function attachTrackerSocket(socket:Socket,deps:Dependencies){
    pending=pending.then(async()=>{
     // Persist complete frames even when the peer disconnects while they are queued.
     try{
-     if(await commands.receive(connection.context.connectionId,frame))return;
+     if(await commands.receive(connection.context.connectionId,frame)){
+      const deviceId=connection.context.deviceId;
+      if(deviceId)await deps.markPacketSeen?.(deviceId,receivedAt);
+      return;
+     }
      let adapter=connection.context.protocol?registry.get(connection.context.protocol):registry.identify(frame);
      if(!adapter){
       const candidates=registry.candidates(frame);

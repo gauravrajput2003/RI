@@ -4,8 +4,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { Location, Vehicle } from '../../types/models';
 import type { CardExtras } from '../../features/dashboard/model';
 import { MetricIcon, type MetricIconKind } from './MetricIcon';
-import { stateForVehicle, currentSpeedForVehicle, terminalIndicators } from '../../features/vehicles/status';
-import { statusLabel } from '../../utils/format';
+import { stateForVehicle, currentSpeedForVehicle, terminalIndicators, vehicleStatusLabel } from '../../features/vehicles/status';
 import { VehicleIcon } from './VehicleIcon';
 import { SatelliteIcon } from './SatelliteIcon';
 import { addressCaption, addressLine, vehicleAddress } from '../../features/vehicles/addressLine';
@@ -20,7 +19,7 @@ export const BikeCard = memo(function BikeCard({ vehicle, live, lastSaved, extra
   const caption = addressCaption(address);
   return <Pressable accessibilityRole="button" accessibilityLabel={'Open actions for ' + vehicle.vehicle_number} onPress={onPress} style={styles.card}>
     <View style={styles.top}>
-      <View style={styles.identity}><VehicleIcon type={vehicle.vehicle_type??extra?.visual} state={state} size={45}/><Text style={styles.number}>{vehicle.vehicle_number}</Text><Text numberOfLines={2} style={styles.alias}>({vehicle.alias ?? 'Vehicle'})</Text><Text style={styles.alias}>{statusLabel(state)}</Text>{vehicle.parking_enabled?<Text style={{fontSize:11,color:'#16834a',fontWeight:'600'}}>Parking ON</Text>:null}</View>
+      <View style={styles.identity}><VehicleIcon type={vehicle.vehicle_type??extra?.visual} state={state} size={45}/><Text style={styles.number}>{vehicle.vehicle_number}</Text><Text numberOfLines={2} style={styles.alias}>({vehicle.alias ?? 'Vehicle'})</Text><Text style={styles.alias}>{vehicleStatusLabel(vehicle,live)}</Text>{vehicle.parking_enabled?<Text style={{fontSize:11,color:'#16834a',fontWeight:'600'}}>Parking ON</Text>:null}</View>
       <View style={styles.metrics}>
         <Metric label="KM" value={extra?.distance ?? '0.0 km'} icon="distance" />
         <Metric label="Fuel" value={extra?.fuel} icon="fuel" />

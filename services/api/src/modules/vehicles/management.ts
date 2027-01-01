@@ -1,4 +1,4 @@
-import {vehicleActivityJoin} from './activity.js';
+import {packetDeadline,vehicleActivityJoin} from './activity.js';
 import {dailyMetricsSql} from './daily-metrics.js';
 import type {PoolClient} from 'pg';
 import {env} from '../../config/env.js';
@@ -19,9 +19,10 @@ const fleetCte=`${userScopeCte}, fleet AS (
     CASE WHEN ds.updated_at>=a.assigned_at THEN ds.current_speed ELSE latest.speed END AS speed,latest.tracker_timestamp,latest.server_received_at,COALESCE(latest.address,last_address.address) AS address,CASE WHEN ds.state_since_at>=a.assigned_at THEN ds.state_since_at END AS status_since_at,
     today.today_distance_km,today.today_running_seconds,
     CASE WHEN NOT v.active THEN 'INACTIVE' WHEN d.id IS NULL THEN 'NEW'
-      WHEN activity.gps_clock_at IS NULL OR activity.gps_clock_at<=now()-($2::int*interval '1 minute') THEN 'UNREACHABLE'
+      WHEN activity.packet_clock_at IS NULL OR now()>${packetDeadline('activity.packet_clock_at','$2')} THEN 'UNREACHABLE'
+      WHEN ds.updated_at>=a.assigned_at AND ds.state='STOPPED' THEN 'STOPPED'
       WHEN v.overspeed_limit IS NOT NULL AND COALESCE(CASE WHEN ds.updated_at>=a.assigned_at THEN ds.current_speed ELSE latest.speed END,0)>v.overspeed_limit THEN 'OVERSPEED'
-      WHEN ds.updated_at>=a.assigned_at AND ds.state='MOVING' THEN 'RUNNING' WHEN ds.updated_at>=a.assigned_at AND ds.state='IDLE' THEN 'IDLE' WHEN ds.updated_at>=a.assigned_at AND ds.state='STOPPED' THEN 'STOPPED' ELSE 'NEW' END AS fleet_status
+      WHEN ds.updated_at>=a.assigned_at AND ds.state='MOVING' THEN 'RUNNING' WHEN ds.updated_at>=a.assigned_at AND ds.state='IDLE' THEN 'IDLE' ELSE 'NEW' END AS fleet_status
   FROM vehicles v JOIN user_scope scope ON scope.id=v.owner_id AND v.deleted_at IS NULL
   JOIN users client ON client.id=v.owner_id LEFT JOIN users admin ON admin.id=CASE WHEN client.role='CLIENT' THEN client.owner_id WHEN client.role='ADMIN' THEN client.id END AND admin.role='ADMIN'
   LEFT JOIN vehicle_device_assignments a ON a.vehicle_id=v.id AND a.unassigned_at IS NULL
@@ -33,15 +34,15 @@ const fleetCte=`${userScopeCte}, fleet AS (
 )`;
 
 export async function listManagedVehicles(actorId:string,filters:{status:FleetStatus;search:string;page:number;pageSize:number;adminId?:string;clientId?:string;deviceType?:string;addedFrom?:Date;addedTo?:Date;modifiedFrom?:Date;modifiedTo?:Date;subscriptionStartFrom?:Date;subscriptionStartTo?:Date;subscriptionDueFrom?:Date;subscriptionDueTo?:Date;inactiveFrom?:Date;inactiveTo?:Date}){
-  const values=[actorId,env.NO_SIGNAL_TIMEOUT_MINUTES,env.MOVEMENT_THRESHOLD_KPH,filters.status,`%${filters.search}%`,filters.adminId??null,filters.clientId??null,filters.deviceType??null,filters.addedFrom??null,filters.addedTo??null,filters.modifiedFrom??null,filters.modifiedTo??null,filters.subscriptionStartFrom??null,filters.subscriptionStartTo??null,filters.subscriptionDueFrom??null,filters.subscriptionDueTo??null,filters.inactiveFrom??null,filters.inactiveTo??null,filters.pageSize,(filters.page-1)*filters.pageSize];
+  const values=[actorId,env.PACKET_UNREACHABLE_TIMEOUT_SECONDS,env.MOVEMENT_THRESHOLD_KPH,filters.status,`%${filters.search}%`,filters.adminId??null,filters.clientId??null,filters.deviceType??null,filters.addedFrom??null,filters.addedTo??null,filters.modifiedFrom??null,filters.modifiedTo??null,filters.subscriptionStartFrom??null,filters.subscriptionStartTo??null,filters.subscriptionDueFrom??null,filters.subscriptionDueTo??null,filters.inactiveFrom??null,filters.inactiveTo??null,filters.pageSize,(filters.page-1)*filters.pageSize];
   const predicate=`($4='ALL' OR fleet_status=$4) AND ($5='%%' OR vehicle_number ILIKE $5 OR COALESCE(alias,'') ILIKE $5 OR COALESCE(imei,'') ILIKE $5) AND ($6::uuid IS NULL OR admin_id=$6) AND ($7::uuid IS NULL OR owner_id=$7) AND ($8::text IS NULL OR protocol=$8 OR device_model=$8) AND ($9::timestamptz IS NULL OR created_at>=$9) AND ($10::timestamptz IS NULL OR created_at<$10+interval '1 day') AND ($11::timestamptz IS NULL OR updated_at>=$11) AND ($12::timestamptz IS NULL OR updated_at<$12+interval '1 day') AND ($13::date IS NULL OR billing_start>=$13) AND ($14::date IS NULL OR billing_start<=$14) AND ($15::date IS NULL OR billing_due>=$15) AND ($16::date IS NULL OR billing_due<=$16) AND ($17::timestamptz IS NULL OR (NOT active AND updated_at>=$17)) AND ($18::timestamptz IS NULL OR (NOT active AND updated_at<$18+interval '1 day'))`;
   const rows=await query(`${fleetCte} SELECT *,count(*) OVER()::int AS total_count FROM fleet WHERE ${predicate} ORDER BY created_at DESC,id LIMIT $19 OFFSET $20`,values);
-  const counts=await query(`${fleetCte} SELECT fleet_status,count(*)::int AS count FROM fleet GROUP BY fleet_status`,[actorId,env.NO_SIGNAL_TIMEOUT_MINUTES,env.MOVEMENT_THRESHOLD_KPH]);
+  const counts=await query(`${fleetCte} SELECT fleet_status,count(*)::int AS count FROM fleet GROUP BY fleet_status`,[actorId,env.PACKET_UNREACHABLE_TIMEOUT_SECONDS,env.MOVEMENT_THRESHOLD_KPH]);
   const mapped:Record<string,number>={ALL:0,OVERSPEED:0,RUNNING:0,IDLE:0,STOPPED:0,UNREACHABLE:0,NEW:0,INACTIVE:0};for(const row of counts.rows){mapped[String(row.fleet_status)]=Number(row.count);mapped.ALL+=Number(row.count)}
   return{rows:rows.rows.map(withoutTotal),total:Number(rows.rows[0]?.total_count??0),counts:mapped};
 }
 
-export const managedVehicle=(actorId:string,id:string)=>query(`${fleetCte} SELECT * FROM fleet WHERE id=$4`,[actorId,env.NO_SIGNAL_TIMEOUT_MINUTES,env.MOVEMENT_THRESHOLD_KPH,id]);
+export const managedVehicle=(actorId:string,id:string)=>query(`${fleetCte} SELECT * FROM fleet WHERE id=$4`,[actorId,env.PACKET_UNREACHABLE_TIMEOUT_SECONDS,env.MOVEMENT_THRESHOLD_KPH,id]);
 /** Soft delete. The vehicle row and every location/event/trip stay in the database; the vehicle leaves all lists,
  * counts, maps and reports, its tracker is released so the same IMEI and vehicle number can be added again, and
  * the GPS listener ignores the (now inactive) device. Out-of-scope or already-deleted vehicles are a 404. */

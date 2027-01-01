@@ -1,6 +1,6 @@
 import {query} from '../../db/pool.js';
 import {userScopeCte} from '../authorization/scope.js';
-import {packetActivity,usablePosition} from './activity.js';
+import {deviceActivity,packetActivity,usablePosition} from './activity.js';
 
 /** Same rule the tracker uses: a position older than this when it arrived is not treated as live. */
 export const DELAYED_GPS_SECONDS=120;
@@ -14,7 +14,7 @@ export function gpsDataDelay(gpsAt:Date|string|null|undefined,receivedAt:Date|st
 
 export async function deviceLookup(actorId:string,search:string,page:number,pageSize:number){
   const result=await query(`${userScopeCte}
-    SELECT d.id,d.imei,d.sim_number,d.protocol,d.active,d.last_seen_at,
+    SELECT d.id,d.imei,d.sim_number,d.protocol,d.active,d.last_seen_at,a.assigned_at,v.active AS vehicle_active,
       gps.last_gps_at,gps.last_gps_received_at,packet.server_received_at AS last_stored_location_at,packet.fix_valid,
       v.id AS vehicle_id,v.vehicle_number,v.sim_info,v.gps_location,
       owner.id AS client_id,owner.name AS client_name,owner.username AS client_username,owner.email AS client_email,
@@ -45,5 +45,9 @@ export function gpsStatus(lastGps:Date|string|null,fixValid:boolean|null,now:Dat
 
 export async function packetHealth(actorId:string,search:string,page:number,pageSize:number){
   const result=await deviceLookup(actorId,search,page,pageSize),now=new Date();
-  return {...result,rows:result.rows.map(row=>({...row,gps_status:gpsStatus(row.last_gps_at,row.fix_valid,now),...packetActivity(row.last_seen_at,now),...gpsDataDelay(row.last_gps_at,row.last_gps_received_at)}))};
+  return {...result,rows:result.rows.map(row=>{
+    const clock=row.assigned_at&&(!row.last_seen_at||+row.assigned_at>+row.last_seen_at)?row.assigned_at:row.last_seen_at;
+    const {unreachable}=deviceActivity(clock,null,row.active&&row.vehicle_active!==false,now);
+    return {...row,unreachable,gps_status:gpsStatus(row.last_gps_at,row.fix_valid,now),...packetActivity(row.last_seen_at,now),...gpsDataDelay(row.last_gps_at,row.last_gps_received_at)};
+  })};
 }

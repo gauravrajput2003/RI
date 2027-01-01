@@ -1,14 +1,13 @@
 import { query } from '../../db/pool.js';
-import { activityQuery, gpsReceiptJoin } from '../vehicles/activity.js';
+import { activityQuery, packetClock } from '../vehicles/activity.js';
 
 // Ownership is derived only from persisted relationships, never request filters.
 export const listDevices = (owner: string, limit: number) => activityQuery(`
   SELECT d.*,ds.state AS activity_state,d.active AND v.active AS activity_active,
-    COALESCE(gps_receipt.server_received_at,a.assigned_at) AS gps_clock_at FROM devices d
+    ${packetClock('d.last_seen_at','a.assigned_at')} AS packet_clock_at FROM devices d
   JOIN vehicle_device_assignments a ON a.device_id=d.id AND a.unassigned_at IS NULL
   JOIN vehicles v ON v.id=a.vehicle_id AND v.deleted_at IS NULL
   LEFT JOIN device_status ds ON ds.device_id=d.id
-  ${gpsReceiptJoin('d.id','v.id','a.assigned_at')}
   WHERE v.owner_id=$1 AND d.deleted_at IS NULL
   ORDER BY d.created_at DESC LIMIT $2`, [owner, limit]);
 

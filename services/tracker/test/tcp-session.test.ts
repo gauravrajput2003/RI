@@ -44,6 +44,25 @@ it('drains a received location after peer reset while login is waiting',async()=
   expect(persist).toHaveBeenCalledWith(expect.objectContaining({imei:'864943046906604'}));
  }finally{resume();client.destroy();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });
+it('refreshes packet activity for a recognized relay reply without changing GPS or ignition',async()=>{
+ const reply=ack(0x15,1);
+ const markPacketSeen=vi.fn(async()=>{}),persist=vi.fn(async()=>null),heartbeat=vi.fn(async()=>{});
+ const server=net.createServer(socket=>attachTrackerSocket(socket,{
+  registry:protocolRegistry,framing:framingRegistry,
+  resolver:{find:async()=>({id:'device',protocol:'GT06',identityType:'IMEI',identityValue:'864943046906604'})},
+  commands:{bind:async()=>{},receive:async(_id,frame)=>frame.equals(reply),unbind:async()=>{}},
+  logger:{info:vi.fn(),warn:vi.fn()},timeoutMs:300000,persist,heartbeat,markPacketSeen,telemetry:{enqueue:()=>{}}
+ }));
+ await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const client=net.connect((server.address() as net.AddressInfo).port,'127.0.0.1');
+ try{
+  client.write(Buffer.concat([fixture('login'),reply]));
+  await until(()=>markPacketSeen.mock.calls.length===1);
+  expect(markPacketSeen).toHaveBeenCalledWith('device',expect.any(Date));
+  expect(heartbeat).toHaveBeenCalledOnce();
+  expect(persist).not.toHaveBeenCalled();
+ }finally{client.destroy();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
 it('logs an explicit idle-timeout close reason and cleans up the same socket',async()=>{
  const logs:unknown[][]=[],log=vi.fn((...args:unknown[])=>{logs.push(args);}),unbind=vi.fn(async()=>{});
  const server=net.createServer(socket=>attachTrackerSocket(socket,{registry:protocolRegistry,framing:framingRegistry,resolver:{find:async()=>null},commands:{bind:async()=>{},receive:async()=>false,unbind},logger:{info:log,warn:log} as unknown as Logger,timeoutMs:30,persist:async()=>null,heartbeat:async()=>{},telemetry:{enqueue:()=>{}}}));

@@ -1,11 +1,22 @@
 import type { ActivityStatus, Location, Vehicle } from '../../types/models';
+import {statusLabel} from '../../utils/format';
+
+const observedAt = (value: ActivityStatus) => Date.parse(value.status_checked_at ?? ('server_received_at' in value ? String(value.server_received_at) : '')) || 0;
+const currentActivity = (vehicle:Vehicle,live?:Location) => live?.state && observedAt(live)>=observedAt(vehicle) ? live : vehicle;
 
 // Use the newest server observation. When disconnected this remains last-known
 // state; a client clock cannot determine whether the server received heartbeats.
 export function stateForVehicle(vehicle: Vehicle, live?: Location) {
-  const observedAt = (value: ActivityStatus) => Date.parse(value.status_checked_at ?? ('server_received_at' in value ? String(value.server_received_at) : '')) || 0;
-  const source = live?.state && observedAt(live) >= observedAt(vehicle) ? live : vehicle;
-  return source.state;
+  return currentActivity(vehicle,live).state;
+}
+
+export function vehicleStatusLabel(vehicle:Vehicle,live?:Location){
+  const state=stateForVehicle(vehicle,live);
+  const gps=live?.gps_stale!==undefined&&observedAt(live)>=observedAt(vehicle)?live:vehicle;
+  if(state==='STOPPED'&&gps.gps_stale&&gps.last_gps_at){
+    return `Parked, last GPS ${new Date(gps.last_gps_at).toLocaleString()}`;
+  }
+  return statusLabel(state);
 }
 
 /** Use the newest server activity even when its last usable GPS fix is older. */
@@ -16,10 +27,10 @@ export function currentSpeedForVehicle(vehicle: Vehicle, live?: Location): numbe
 }
 
 export const BATTERY_GREEN = '#23ad12', INDICATOR_GREY = '#c5c8ca';
-/** Offline uses the server's existing no-signal rule (NO_SIGNAL_TIMEOUT_MINUTES, default 30 min):
- * `state === 'OFFLINE'` / `unreachable`. The phone clock is never used to decide this. */
+/** Reachability comes from the latest server observation. */
 export function isOfflineVehicle(vehicle: Vehicle, live?: Location): boolean {
-  return stateForVehicle(vehicle, live) === 'OFFLINE' || (live?.unreachable ?? vehicle.unreachable) === true;
+  const source=currentActivity(vehicle,live);
+  return source.state==='OFFLINE'||source.unreachable===true;
 }
 /** Green only when the device reported external power (GT06 terminalInfo bit 2) and is online. */
 export function batteryColor(charging: boolean | null | undefined, offline: boolean): string {

@@ -94,7 +94,7 @@ export function DashboardPage(){
  useEffect(()=>{if(selected&&apiRows&&!apiRows.some(vehicle=>vehicle.id===selected&&vehicle.latitude!=null&&vehicle.longitude!=null)){setSelected(null);setMapPopupOpen(false);setSummaryOpen(false)}},[apiRows,selected]);
  const columns=useMemo<Column<FleetVehicle>[]>(()=>[
   {key:'sn',label:'SN',render:(_,index)=>(page-1)*25+index+1},
-  {key:'status',label:'Status',sortValue:row=>fleetStatusLabel(row.fleet_status),render:row=><div className="dashboard-row-status"><span aria-hidden="true"><VehicleIcon type={row.vehicle_type} state={row.fleet_status} size="lg"/></span><span>{fleetStatusLabel(row.fleet_status)}</span></div>},
+  {key:'status',label:'Status',sortValue:row=>fleetStatusLabel(row.fleet_status),render:row=><div className="dashboard-row-status"><span aria-hidden="true"><VehicleIcon type={row.vehicle_type} state={row.fleet_status} size="lg"/></span><span>{row.fleet_status==='STOPPED'&&row.gps_stale&&row.last_gps_at?`Parked, last GPS ${dateTime(row.last_gps_at)}`:fleetStatusLabel(row.fleet_status)}</span></div>},
   {key:'vehicle',label:'Vehicle',sortValue:row=>row.vehicle_number,render:row=><div className="vehicle-identity"><strong>{row.vehicle_number}</strong>{(row.alias||row.vehicle_type)&&<span>{row.alias||row.vehicle_type}</span>}</div>},
   {key:'speed',label:'Speed',sortValue:row=>row.speed,render:row=>speed(row.speed)},
   {key:'gps',label:'GPS',sortValue:row=>row.tracker_timestamp,render:row=><span>{dateTime(row.tracker_timestamp)}<DataDelayNote vehicle={row}/></span>},

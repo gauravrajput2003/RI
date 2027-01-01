@@ -44,5 +44,12 @@ it('stores repeated receptions and keeps delayed positions outside a new assignm
   expect((await db.query('SELECT connected FROM tracker_external_power')).rows).toEqual([{connected:true}]);
   await markHeartbeat(point.imei,at(6),{externalPower:false});
   expect((await db.query('SELECT occurred_at FROM tracker_power_cut_events ORDER BY id')).rows).toEqual([{occurred_at:at(2)},{occurred_at:at(6)}]);
+  const locationsBeforeHeartbeats=(await db.query('SELECT count(*)::int AS count FROM locations')).rows;
+  for(const elapsed of [176,346,516])await markHeartbeat(point.imei,at(elapsed),{externalPower:false,ignition:false,gpsPositioned:true});
+  expect((await db.query('SELECT last_seen_at,last_location_at FROM devices WHERE id=$1',[device])).rows)
+   .toEqual([{last_seen_at:at(516),last_location_at:at(5)}]);
+  expect((await db.query('SELECT state,current_ignition FROM device_status WHERE device_id=$1',[device])).rows)
+   .toEqual([{state:'STOPPED',current_ignition:false}]);
+  expect((await db.query('SELECT count(*)::int AS count FROM locations')).rows).toEqual(locationsBeforeHeartbeats);
  }finally{connect.mockRestore();await pool.end();await db.close();vi.unstubAllEnvs();}
 },30000);

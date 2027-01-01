@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { Location } from '../types/models';
 
 const activityFields = new Set([
-  'state','current_speed','ignition','last_seen_at','status_checked_at','status_since_at','offline_at',
+  'state','current_speed','ignition','last_seen_at','last_gps_at','gps_stale','status_checked_at','status_since_at','offline_at',
   'unreachable','unreachable_at','current_charging','current_voltage_level','current_gsm_signal',
   'current_gps_on','status_reported_at',
 ]);

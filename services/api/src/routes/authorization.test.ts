@@ -166,9 +166,9 @@ describe('resource authorization with both customers persisted', () => {
   });
   it.each(['MOVING','STOPPED','IDLE','ONLINE'] as const)('preserves recent %s activity using configured timeout', state => {
     const now=new Date('2026-08-01T00:00:00Z');
-    expect(deviceActivity(now,state,true,now)).toEqual({state,unreachable:false,status_checked_at:now.toISOString(),offline_at:'2026-08-01T00:30:00.000Z',unreachable_at:'2026-08-01T00:30:00.000Z'});
+    expect(deviceActivity(now,state,true,now)).toEqual({state,unreachable:false,status_checked_at:now.toISOString(),offline_at:'2026-08-01T00:10:00.000Z',unreachable_at:'2026-08-01T00:10:00.000Z'});
   });
-  it.each([[90001,'MOVING'],[1799999,'MOVING'],[1800000,'OFFLINE'],[1800001,'OFFLINE']] as const)('handles configured timeout boundary at %i ms', (age,state) => {
+  it.each([[170000,'MOVING'],[599999,'MOVING'],[600000,'MOVING'],[600001,'OFFLINE'],[660000,'OFFLINE']] as const)('handles packet timeout boundary at %i ms', (age,state) => {
     const now=new Date('2026-08-01T00:00:00Z');
     expect(deviceActivity(new Date(+now-age),'MOVING',true,now).state).toBe(state);
   });
@@ -189,16 +189,16 @@ describe('resource authorization with both customers persisted', () => {
         for(const path of ['/vehicles','/devices',`/vehicles/${va}`,`/vehicles/${va}/latest-location`]) {
           const response=await get(a,path).expect(200);
           const data=Array.isArray(response.body.data)?response.body.data[0]:response.body.data;
-          expect(data).toMatchObject({state:expected,last_seen_at:now.toISOString(),offline_at:'2026-08-01T00:30:00.000Z'});
+          expect(data).toMatchObject({state:expected,last_seen_at:now.toISOString(),offline_at:'2026-08-01T00:10:00.000Z'});
         }
       };
-      await check('MOVING');vi.setSystemTime(+now+90001);await check('MOVING');vi.setSystemTime(+now+1800000);await check('OFFLINE');
+      await check('MOVING');vi.setSystemTime(+now+170000);await check('MOVING');vi.setSystemTime(+now+660000);await check('OFFLINE');
       expect((await get(b,'/vehicles')).body.data[0].state).toBe('OFFLINE');
       expect((await state.db!.query('SELECT state FROM device_status WHERE device_id=$1',[da])).rows[0]).toEqual({state:'MOVING'});
       expect((await state.db!.query('SELECT * FROM locations WHERE device_id=$1',[da])).rows).toEqual(before);
-      // A fresh heartbeat records connectivity. Only valid GPS restores availability.
+      // A fresh heartbeat restores connectivity while retaining the location history.
       await state.db!.query('UPDATE devices SET last_seen_at=$1 WHERE id=$2',[new Date(),da]);
-      expect((await get(a,`/vehicles/${va}/latest-location`)).body.data.state).toBe('OFFLINE');
+      expect((await get(a,`/vehicles/${va}/latest-location`)).body.data.state).toBe('MOVING');
       expect((await state.db!.query('SELECT * FROM locations WHERE device_id=$1',[da])).rows).toEqual(before);
       await state.db!.query("INSERT INTO locations(device_id,vehicle_id,tracker_timestamp,server_received_at,latitude,longitude,gps_valid,protocol) VALUES($1,$2,$3,$3,20,10,true,'TEST')",[da,va,new Date()]);
       expect((await get(a,`/vehicles/${va}/latest-location`)).body.data.state).toBe('MOVING');

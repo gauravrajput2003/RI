@@ -1,6 +1,9 @@
 import {Pool}from 'pg';import {env}from '../config/env.js';import type {NormalizedLocation}from '@fleet/shared-types';import {mergeHeartbeat,mergeCurrentLocation}from '../services/current-state.js';
 import {recordExternalPower} from './external-power.js';
 export const pool=new Pool({connectionString:env.DATABASE_URL,max:20,query_timeout:10000,application_name:'fleet-tracker'});
+export async function markPacketSeen(deviceId:string,receivedAt:Date){
+ await pool.query('UPDATE devices SET last_seen_at=GREATEST(last_seen_at,$2),updated_at=now() WHERE id=$1 AND active AND deleted_at IS NULL',[deviceId,receivedAt]);
+}
 export async function persist(location:NormalizedLocation){
  const client=await pool.connect();
  try{

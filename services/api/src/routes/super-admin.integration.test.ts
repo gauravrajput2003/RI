@@ -16,6 +16,7 @@ const range={start:'2026-09-17T00:00:00Z',end:'2026-09-18T00:00:00Z',timeZone:'U
 const payload=()=>({adminId:b,clientId:client,deviceImei:'GPS-12345',deviceProtocol:'GT06',simNumber:'9876543210',simOperator:'Jio',vehicleNumber:'DEEP-01',vehicleType:'Car',mileage:10,overspeedLimit:80,coins:0,active:true,simInfo:'SIM serial',gpsLocation:'Upper dashboard'});
 beforeAll(async()=>{
   process.env.ACCOUNT_PASSWORD_ENCRYPTION_KEY='a'.repeat(64);
+  process.env.PACKET_UNREACHABLE_TIMEOUT_SECONDS='600';
   process.env.DATABASE_URL='postgresql://unused:unused@localhost/unused';process.env.JWT_SECRET=secret;process.env.JWT_REFRESH_SECRET=secret+'-refresh';process.env.INTERNAL_TRACKER_SECRET=secret+'-internal';process.env.EXPECTED_PACKET_INTERVAL_SECONDS='10';process.env.NO_SIGNAL_TIMEOUT_MINUTES='30';
   state.db=new PGlite();
   for(const name of ['001_initial.sql','002_current_device_state.sql','003_web_admin_foundation.sql','004_client_management.sql','005_vehicle_management.sql','009_coin_distribution.sql','012_vehicle_installation_info.sql','013_user_ownership_integrity.sql','014_packet_health_permission.sql','015_account_password_recovery.sql','016_coin_management.sql','017_device_sim_info.sql','018_admin_permissions.sql','021_reverse_geocoding.sql','022_cell_location_cache.sql','023_device_state_since.sql','025_mobile_voice_push.sql','026_mobile_cached_voice.sql','027_driver_management.sql','028_vehicle_relay_commands.sql','029_parking_mode.sql','030_parking_reference_accuracy.sql','031_gt06_relay_dispatch.sql','032_relay_wire_evidence.sql','033_relay_probe_heartbeat.sql','034_login_device_limits.sql','035_device_terminal_status.sql','036_vehicle_soft_delete.sql']){
@@ -96,6 +97,26 @@ it('packet health reports the newest GPS point and how late it was when it arriv
   const again=(await request(app).get('/api/v1/web/packet-health').set(auth()).expect(200)).body.data as typeof rows;
   expect(none).toBeDefined();
   expect(again.find(row=>row.id===otherDevice)).toMatchObject({gps_data_delay_seconds:null,gps_data_delayed:false});
+});
+it('keeps a parked bike reachable across web, Android and packet health until packet silence exceeds ten minutes',async()=>{
+  await state.db!.query("INSERT INTO device_status(device_id,state,current_speed,current_ignition) VALUES($1,'STOPPED',0,false)",[device]);
+  await state.db!.query("INSERT INTO locations(vehicle_id,device_id,tracker_timestamp,server_received_at,latitude,longitude,speed,gps_valid,protocol) VALUES($1,$2,now()-interval '40 minutes',now()-interval '40 minutes',28,76,0,true,'GT06')",[vehicle,device]);
+  const read=async()=>{
+    const web=(await request(app).get('/api/v1/dashboard/vehicles').set(auth()).expect(200)).body.data.find((row:{id:string})=>row.id===vehicle);
+    const mobile=(await request(app).get(`/api/v1/vehicles/${vehicle}/latest-location`).set(auth()).expect(200)).body.data;
+    const health=(await request(app).get('/api/v1/web/packet-health').set(auth()).expect(200)).body.data.find((row:{id:string})=>row.id===device);
+    return {web,mobile,health};
+  };
+  await state.db!.query("UPDATE devices SET last_seen_at=now()-interval '170 seconds' WHERE id=$1",[device]);
+  const parked=await read();
+  expect(parked.web).toMatchObject({fleet_status:'STOPPED',gps_stale:true,latitude:28,longitude:76});
+  expect(parked.mobile).toMatchObject({state:'STOPPED',unreachable:false,gps_stale:true,latitude:28,longitude:76});
+  expect(parked.health).toMatchObject({unreachable:false,gps_status:'Stale GPS',packet_health:'delayed'});
+  await state.db!.query("UPDATE devices SET last_seen_at=now()-interval '11 minutes' WHERE id=$1",[device]);
+  const silent=await read();
+  expect(silent.web).toMatchObject({fleet_status:'UNREACHABLE'});
+  expect(silent.mobile).toMatchObject({state:'OFFLINE',unreachable:true});
+  expect(silent.health).toMatchObject({unreachable:true,packet_health:'silent'});
 });
 it('soft-deletes a vehicle: hidden everywhere, history kept, same IMEI and vehicle number can be added again',async()=>{
   const ids=async(path:string,as=auth())=>((await request(app).get(`/api/v1${path}`).set(as).expect(200)).body.data as {id:string}[]).map(row=>row.id);
@@ -181,7 +202,7 @@ it('locks accounts immediately, revokes refresh tokens, and permits unlocking',a
 });
 it('keeps packet cadence boundaries independent from offline state',async()=>{
   const {packetActivity}=await import('../modules/vehicles/activity.js'),now=new Date('2026-09-17T12:00:00Z');
-  for(const [seconds,label] of [[0,'on-time'],[20,'on-time'],[21,'delayed'],[1800,'delayed'],[1801,'silent']] as const)expect(packetActivity(new Date(+now-seconds*1000),now).packet_health).toBe(label);
+  for(const [seconds,label] of [[0,'on-time'],[20,'on-time'],[21,'delayed'],[600,'delayed'],[601,'silent']] as const)expect(packetActivity(new Date(+now-seconds*1000),now).packet_health).toBe(label);
   expect(packetActivity(null,now)).toMatchObject({packet_health:'silent',seconds_since_last_packet:null});
 });
 

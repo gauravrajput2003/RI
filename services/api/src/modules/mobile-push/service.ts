@@ -6,7 +6,7 @@ import {hasPermissionForUser} from '../authorization/permissions.js';
 import {PERMISSIONS} from '@fleet/shared-types';
 import {logger} from '../../lib/logger.js';
 import {env} from '../../config/env.js';
-import {unreachableEventKey,vehicleActivityJoin} from '../vehicles/activity.js';
+import {packetDeadline,unreachableEventKey,vehicleActivityJoin} from '../vehicles/activity.js';
 
 export function stateAlert(state:string,vehicleNumber:string) {
  const messages:Record<string,string>={MOVING:`Vehicle ${vehicleNumber} has started.`,IDLE:`Vehicle ${vehicleNumber} is idle.`,STOPPED:`Vehicle ${vehicleNumber} has stopped.`};
@@ -15,8 +15,8 @@ export function stateAlert(state:string,vehicleNumber:string) {
 }
 function reconnectionAlert(state:string,vehicleNumber:string) {
  const alert=stateAlert(state,vehicleNumber);
- if(!alert)return null;
- return {...alert,message:`GPS is back. ${alert.message}`};
+ return {eventType:alert?.eventType??'VEHICLE_ONLINE',
+  message:alert?`Tracker is back online. ${alert.message}`:`Tracker for vehicle ${vehicleNumber} is back online.`};
 }
 export const refreshHash=(token:string)=>createHash('sha256').update(token).digest('hex');
 
@@ -38,23 +38,23 @@ export async function recipients(vehicleId:string) {
  return allowed;
 }
 
-export async function collectTransitions(emit:(userId:string,payload:Record<string,unknown>)=>void) {
- if(!(await query('SELECT 1 FROM mobile_push_devices WHERE enabled LIMIT 1')).rows.length)return;
- const vehicles=await query<{id:string;vehicle_number:string;state:string;state_since_at:Date|null;gps_clock_at:Date;assignment_id:string}>(`
+export async function collectTransitions(emit:(userId:string,payload:Record<string,unknown>)=>void,
+ publishRecovery:(vehicleId:string,payload:Record<string,unknown>)=>Promise<void>=async()=>{}) {
+ const vehicles=await query<{id:string;vehicle_number:string;state:string;state_since_at:Date|null;last_seen_at:Date|null;assignment_id:string}>(`
  WITH current_states AS (
-  SELECT v.id,v.vehicle_number,activity.gps_clock_at,activity.active_assignment_id AS assignment_id,
-    CASE WHEN clock.deadline<=now() THEN 'UNREACHABLE' ELSE COALESCE(activity.activity_state::text,'ONLINE') END state,
-    CASE WHEN clock.deadline<=now() THEN clock.deadline ELSE activity.status_since_at END state_since_at
+  SELECT v.id,v.vehicle_number,activity.last_seen_at,activity.active_assignment_id AS assignment_id,
+    CASE WHEN now()>clock.deadline THEN 'UNREACHABLE' ELSE COALESCE(activity.activity_state::text,'ONLINE') END state,
+    CASE WHEN now()>clock.deadline THEN clock.deadline ELSE activity.status_since_at END state_since_at
   FROM vehicles v ${vehicleActivityJoin}
-  CROSS JOIN LATERAL (SELECT activity.gps_clock_at+($1::int*interval '1 minute') AS deadline) clock
+  CROSS JOIN LATERAL (SELECT ${packetDeadline('activity.packet_clock_at','$1')} AS deadline) clock
   WHERE v.active AND v.deleted_at IS NULL AND clock.deadline IS NOT NULL
  )
  SELECT c.* FROM current_states c LEFT JOIN mobile_vehicle_transitions t ON t.vehicle_id=c.id
  WHERE (c.state='UNREACHABLE' AND t.state IS DISTINCT FROM c.state)
-    OR (c.state IN ('IDLE','STOPPED','MOVING') AND t.state='UNREACHABLE' AND NOT EXISTS(
+    OR (c.state<>'UNREACHABLE' AND c.last_seen_at IS NOT NULL AND t.state='UNREACHABLE' AND NOT EXISTS(
       SELECT 1 FROM live_vehicle_status_events e JOIN vehicle_device_assignments a ON a.id=e.assignment_id
       WHERE a.vehicle_id=c.id AND e.processed_at IS NULL
-    ))`,[env.NO_SIGNAL_TIMEOUT_MINUTES]);
+    ))`,[env.PACKET_UNREACHABLE_TIMEOUT_SECONDS]);
  for(const vehicle of vehicles.rows){
   const unreachable=vehicle.state==='UNREACHABLE';
   const devices=await recipients(vehicle.id);
@@ -64,27 +64,29 @@ export async function collectTransitions(emit:(userId:string,payload:Record<stri
    if(prior.state===vehicle.state||(!unreachable&&prior.state!=='UNREACHABLE'))return null;
    const sequence=Number(prior.sequence)+1;
    await client.query('UPDATE mobile_vehicle_transitions SET state=$2,sequence=$3,updated_at=now() WHERE vehicle_id=$1',[vehicle.id,vehicle.state,sequence]);
-   const eventTime=unreachable?vehicle.state_since_at:vehicle.gps_clock_at;
+   const eventTime=unreachable?vehicle.state_since_at:vehicle.last_seen_at;
    const targets=devices.filter(device=>eventTime&&+new Date(device.enabled_at)<=+eventTime);
-   if(!targets.length)return null;
    if(!unreachable){
     const alert=reconnectionAlert(vehicle.state,vehicle.vehicle_number);
-    if(!alert||Date.now()-+vehicle.gps_clock_at>300000)return null;
+    if(!eventTime||Date.now()-+eventTime>300000)return null;
     const payload={id:randomUUID(),vehicleId:vehicle.id,vehicleNumber:vehicle.vehicle_number,
-     assignmentId:vehicle.assignment_id,...alert,occurredAt:vehicle.gps_clock_at.toISOString()};
+     assignmentId:vehicle.assignment_id,...alert,occurredAt:eventTime.toISOString()};
     return queueVehicleAlert(client,'recovery',sequence,payload,targets);
    }
    const payload={id:randomUUID(),vehicleId:vehicle.id,vehicleNumber:vehicle.vehicle_number,eventType:'VEHICLE_UNREACHABLE',
-    message:`Vehicle ${vehicle.vehicle_number} is Unreachable. No GPS data received for ${env.NO_SIGNAL_TIMEOUT_MINUTES} minutes.`,occurredAt:new Date().toISOString()};
+    message:`Vehicle ${vehicle.vehicle_number} is unreachable. No packets received for ${env.PACKET_UNREACHABLE_TIMEOUT_SECONDS} seconds.`,occurredAt:new Date().toISOString()};
    return queueVehicleAlert(client,'state',sequence,payload,targets,new Date(vehicle.state_since_at!));
   });
-  if(result)for(const userId of result.users)emit(userId,result.payload);
+  if(result){
+   for(const userId of result.users)emit(userId,result.payload);
+   if(!unreachable)await publishRecovery(vehicle.id,result.payload).catch(error=>logger.warn({err:error},'Live tracker recovery notification delivery failed'));
+  }
  }
 }
 
 type MotionEvent = {
  id:string; assignment_id:string; vehicle_id:string; vehicle_number:string; deliver:boolean;
- state:string; previous_state:string; current_speed:number|null; current_ignition:boolean|null; occurred_at:Date;
+ state:string; previous_state:string; current_speed:number|null; current_ignition:boolean|null; occurred_at:Date; last_seen_at:Date|null;
 };
 export async function collectMotionTransitions(
  emit:(userId:string,payload:Record<string,unknown>)=>void,
@@ -95,18 +97,18 @@ export async function collectMotionTransitions(
  for(const {id} of pending.rows){
   const result=await transaction(async client=>{
    const event=(await client.query<MotionEvent>(`
-    SELECT e.*,v.id AS vehicle_id,v.vehicle_number,
+    SELECT e.*,v.id AS vehicle_id,v.vehicle_number,activity.last_seen_at,
       a.id=activity.active_assignment_id AND a.unassigned_at IS NULL AND activity.activity_active
-      AND v.deleted_at IS NULL AND activity.gps_clock_at+($2::int*interval '1 minute')>now() AS deliver
+      AND v.deleted_at IS NULL AND now()<=${packetDeadline('activity.packet_clock_at','$2')} AS deliver
     FROM live_vehicle_status_events e JOIN vehicle_device_assignments a ON a.id=e.assignment_id
     JOIN vehicles v ON v.id=a.vehicle_id ${vehicleActivityJoin}
-    WHERE e.id=$1 AND e.processed_at IS NULL FOR UPDATE OF e SKIP LOCKED`,[id,env.NO_SIGNAL_TIMEOUT_MINUTES])).rows[0];
+    WHERE e.id=$1 AND e.processed_at IS NULL FOR UPDATE OF e SKIP LOCKED`,[id,env.PACKET_UNREACHABLE_TIMEOUT_SECONDS])).rows[0];
    if(!event)return null;
    await client.query('UPDATE live_vehicle_status_events SET processed_at=now() WHERE id=$1',[id]);
    if(!event.deliver||Date.now()-+event.occurred_at>300000)return null;
    const at=event.occurred_at.toISOString();
    const status={vehicle_id:event.vehicle_id,state:event.state,ignition:event.current_ignition,current_speed:event.current_speed,
-    status_since_at:at,status_checked_at:at,server_received_at:at,last_seen_at:at,unreachable:false};
+    status_since_at:at,status_checked_at:at,server_received_at:at,last_seen_at:event.last_seen_at?.toISOString()??null,unreachable:false};
    if(!stateAlert(event.state,event.vehicle_number))return {status,notification:null};
    const reconnected=await client.query(`UPDATE mobile_vehicle_transitions SET state=$2,updated_at=now()
      WHERE vehicle_id=$1 AND state='UNREACHABLE' RETURNING vehicle_id`,[event.vehicle_id,event.state]);

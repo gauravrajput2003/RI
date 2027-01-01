@@ -26,6 +26,7 @@ const schema = z.object({
   PARKING_CONSECUTIVE_READINGS:z.coerce.number().int().min(2).max(10).default(3),
   PARKING_HYSTERESIS_METERS:z.coerce.number().min(2).max(10).default(5),
   NO_SIGNAL_TIMEOUT_MINUTES: z.coerce.number().int().positive().default(30),
+  PACKET_UNREACHABLE_TIMEOUT_SECONDS: z.coerce.number().int().positive().default(600),
   EXPECTED_PACKET_INTERVAL_SECONDS: z.coerce.number().int().positive().default(10),
   MOVEMENT_THRESHOLD_KPH: z.coerce.number().nonnegative().default(5),
   CORS_ORIGINS: z.string().default('http://localhost:5173'),
