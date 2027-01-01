@@ -6,9 +6,9 @@ export function encodeRelay(action:RelayAction,serverFlag:number,options:{text?:
  return encodeCommand(options.text??(action==='lock'?'DYD#':'HFYD#'),serverFlag,options);
 }
 /** GT06-230225 §6.1 and §6.2.11.3. No language field on the outgoing query. */
-export function encodeLocationQuery(password:string,serverFlag:number){
+export function encodeLocationQuery(password:string,serverFlag:number,languageField=false){
  if(!/^\d{6}$/.test(password))throw new Error('Expected a six-digit tracker password');
- return encodeCommand(`DWXX,${password}#`,serverFlag,{languageField:false});
+ return encodeCommand(`DWXX,${password}#`,serverFlag,{languageField});
 }
 function encodeCommand(content:string,serverFlag:number,options:{serial?:number;languageField?:boolean}){
  if(!Number.isInteger(serverFlag)||serverFlag<1||serverFlag>0xffffffff)throw new Error('Invalid command correlation flag');

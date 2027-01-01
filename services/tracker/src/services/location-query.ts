@@ -4,7 +4,7 @@ import type {Pool} from 'pg';
 import {encodeLocationQuery} from '../protocols/gt06/commands.js';
 import type {TrackerSockets} from '../transport/tracker-sockets.js';
 
-type Request = {vehicle:string; imei:string; password:string};
+type Request = {vehicle:string; imei:string; password:string; languageField?:boolean};
 
 // A command reply can describe an old fix. Never insert it as telemetry.
 function summarize(text:string){
@@ -16,12 +16,13 @@ function summarize(text:string){
 }
 
 export class LocationQuery {
- private pending?:{connection:string;flag:number;finish:(message:string)=>void};
+ private pending?:{connection:string;flag:number;flagMismatch?:boolean;finish:(message:string)=>void};
  private busy=false;
 
  constructor(private pool:Pool,private bindings:TrackerSockets,private instanceId:string){}
 
- async run({vehicle,imei,password}:Request,signal:AbortSignal){
+ async run({vehicle,imei,password,languageField=false}:Request,signal:AbortSignal){
+  if(typeof languageField!=='boolean')return 'Invalid language field option.';
   if(this.busy)return 'Another location query is in progress.';
   if(typeof vehicle!=='string'||!vehicle||typeof imei!=='string'||!/^\d{15}$/.test(imei)||
      typeof password!=='string'||!/^\d{6}$/.test(password))return 'Invalid vehicle, IMEI or six-digit password.';
@@ -43,10 +44,12 @@ export class LocationQuery {
    if(rows.length!==1||this.bindings.get(imei)!==binding||!socket.writable||socket.destroyed||signal.aborted)
     return 'Check current assignment, connection and pending relay requests. No query sent.';
    const flag=Number(rows[0].flag);
-   const frame=encodeLocationQuery(password,flag);
+   const frame=encodeLocationQuery(password,flag,languageField);
    return await new Promise<string>(resolve=>{
     const disconnected=()=>finish('Connection closed before DWXX reply.');
-    const timer=setTimeout(()=>finish('No matching DWXX reply within 20 seconds.'),20000);
+    const timer=setTimeout(()=>finish(this.pending?.flagMismatch
+     ? 'DWXX reply observed with a different server flag. Result ignored.'
+     : 'No matching DWXX reply within 20 seconds.'),20000);
     const finish=(message:string)=>{
      if(this.pending?.flag!==flag)return;
      this.pending=undefined;
@@ -65,7 +68,11 @@ export class LocationQuery {
  }
 
  receive(connection:string,reply:{serverFlag:number;text:string}){
-  if(this.pending?.connection!==connection||this.pending.flag!==reply.serverFlag)return false;
+  if(this.pending?.connection!==connection)return false;
+  if(this.pending.flag!==reply.serverFlag){
+   if(/^(?:DWXX|Lat:)/i.test(reply.text))this.pending.flagMismatch=true;
+   return false;
+  }
   this.pending.finish(summarize(reply.text));
   return true;
  }

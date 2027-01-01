@@ -14,7 +14,7 @@ function fixture(){
  bindings.replace({imei:request.imei,deviceId:'id',connectionId:'active',protocol:'GT06',socket});
  const query=vi.fn(async()=>({rows:[{flag:42}]}));
  const diagnostic=new LocationQuery({query} as unknown as Pool,bindings,'instance');
- const run=()=>diagnostic.run(request,new AbortController().signal);
+ const run=(languageField?:boolean)=>diagnostic.run({...request,languageField},new AbortController().signal);
  return {diagnostic,query,write,run};
 }
 
@@ -41,6 +41,23 @@ it.each(['DWXX=Lat:,Lon:,Course:,Speed:,DateTime:-:.','DWXX=Command Error!'])('d
  await Promise.resolve();
  expect(diagnostic.receive('active',{serverFlag:42,text})).toBe(true);
  expect(await result).not.toContain('returned coordinates');
+});
+it('adds English bytes only on request and rejects an uncorrelated position',async()=>{
+ vi.useFakeTimers();
+ try{
+  const {run,write,diagnostic}=fixture();
+  const result=run(true);
+  await Promise.resolve();
+  const frame=write.mock.calls[0][0];
+  expect(validGt06Frame(frame)).toBe(true);
+  expect(frame.subarray(9,-8).toString()).toBe('DWXX,123456#');
+  expect(frame.readUInt16BE(frame.length-8)).toBe(2);
+  expect(frame[4]).toBe(16);
+  expect(diagnostic.receive('active',{serverFlag:0,text:'DWXX=Lat:'})).toBe(false);
+  await vi.advanceTimersByTimeAsync(21000);
+  expect(await result).toContain('different server flag');
+  expect(write).toHaveBeenCalledOnce();
+ }finally{vi.useRealTimers();}
 });
 it('fails closed on assignment mismatch',async()=>{
  const {query,write,run}=fixture();

@@ -1,7 +1,11 @@
 import {lstatSync,readFileSync} from 'node:fs';
 import {createConnection} from 'node:net';
 
-const [pid,vehicle,imei]=process.argv.slice(2);
+const [pid,vehicle,imei,option]=process.argv.slice(2);
+if(process.argv.length>6||(option!==undefined&&option!=='--english')){
+ console.error('Expected PID VEHICLE IMEI [--english]');
+ process.exit(1);
+}
 const directory='/run/ri-dwxx';
 const stat=lstatSync(directory,{throwIfNoEntry:false});
 if(!stat?.isDirectory()||stat.uid!==process.getuid()||(stat.mode&0o777)!==0o700||
@@ -15,7 +19,7 @@ if(!/^\d{6}$/.test(password)){
  process.exit(1);
 }
 const socket=createConnection(`${directory}/${pid}.sock`,()=>{
- socket.write(JSON.stringify({vehicle,imei,password})+'\n');
+ socket.write(JSON.stringify({vehicle,imei,password,languageField:option==='--english'})+'\n');
 });
 socket.setTimeout(26000,()=>socket.destroy(new Error('Timed out')));
 socket.on('data',chunk=>process.stdout.write(chunk));
