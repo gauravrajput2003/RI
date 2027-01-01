@@ -8,14 +8,15 @@ import {validGt06Frame} from '../src/protocols/gt06/parser.js';
 
 function fixture(){
  const bindings=new TrackerSockets();
- const write=vi.fn((_frame:Buffer)=>true);
- const socket=Object.assign(new EventEmitter(),{write,writable:true}) as unknown as Socket;
+ const write=vi.fn((_frame:Buffer,done:()=>void)=>{done();return true;});
+ const transport=Object.assign(new EventEmitter(),{write,writable:true,bytesRead:100});
+ const socket=transport as unknown as Socket;
  const request={imei:'123456789012345',vehicle:'TEST',password:'123456'};
  bindings.replace({imei:request.imei,deviceId:'id',connectionId:'active',protocol:'GT06',socket});
  const query=vi.fn(async()=>({rows:[{flag:42}]}));
  const diagnostic=new LocationQuery({query} as unknown as Pool,bindings,'instance');
  const run=(languageField?:boolean)=>diagnostic.run({...request,languageField},new AbortController().signal);
- return {diagnostic,query,write,run};
+ return {diagnostic,query,write,run,transport};
 }
 
 it('sends a single PDF 0x80 query, correlates the reply and reports its original timestamp without coordinates',async()=>{
@@ -72,6 +73,23 @@ it('times out without retry or replay',async()=>{
   const result=run();
   await vi.advanceTimersByTimeAsync(21000);
   expect(await result).toContain('No matching');
+  expect(await result).toContain('local_write=complete incoming_bytes=0');
   expect(write).toHaveBeenCalledOnce();
+ }finally{vi.useRealTimers();}
+});
+it('reports only counts for this connection even when no command reply decodes',async()=>{
+ vi.useFakeTimers();
+ try{
+  const {run,diagnostic,transport}=fixture();
+  const result=run(true);
+  await Promise.resolve();
+  transport.bytesRead+=54;
+  diagnostic.observeFrame('old',0x12);
+  diagnostic.observeFrame('active',0x13);
+  diagnostic.observeFrame('active',0x15);
+  await vi.advanceTimersByTimeAsync(21000);
+  expect(await result).toContain('format=english local_write=complete incoming_bytes=54');
+  expect(await result).toContain('Complete frames: 0x13 x 1, 0x15 x 1');
+  expect(await result).not.toContain('123456');
  }finally{vi.useRealTimers();}
 });

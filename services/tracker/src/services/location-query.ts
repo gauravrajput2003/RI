@@ -16,7 +16,7 @@ function summarize(text:string){
 }
 
 export class LocationQuery {
- private pending?:{connection:string;flag:number;flagMismatch?:boolean;finish:(message:string)=>void};
+ private pending?:{connection:string;flag:number;flagMismatch?:boolean;frames:Map<number,number>;finish:(message:string)=>void};
  private busy=false;
 
  constructor(private pool:Pool,private bindings:TrackerSockets,private instanceId:string){}
@@ -46,6 +46,9 @@ export class LocationQuery {
    const flag=Number(rows[0].flag);
    const frame=encodeLocationQuery(password,flag,languageField);
    return await new Promise<string>(resolve=>{
+    const startBytes=socket.bytesRead;
+    const frames=new Map<number,number>();
+    let writeStatus='pending';
     const disconnected=()=>finish('Connection closed before DWXX reply.');
     const timer=setTimeout(()=>finish(this.pending?.flagMismatch
      ? 'DWXX reply observed with a different server flag. Result ignored.'
@@ -56,15 +59,25 @@ export class LocationQuery {
      clearTimeout(timer);
      socket.off('close',disconnected);
      signal.removeEventListener('abort',disconnected);
-     resolve(message);
+     const types=Array.from(frames,([type,count])=>'0x'+type.toString(16).padStart(2,'0')+' x '+count);
+     resolve([message,`DWXX format=${languageField?'english':'pdf'} local_write=${writeStatus} incoming_bytes=${socket.bytesRead-startBytes}`,
+      'Complete frames: '+(types.join(', ')||'none')].join('\n'));
     };
-    this.pending={connection:connectionId,flag,finish};
+    this.pending={connection:connectionId,flag,frames,finish};
     socket.once('close',disconnected);
     signal.addEventListener('abort',disconnected,{once:true});
-    try{socket.write(frame,error=>{if(error)finish('DWXX write failed.');});}
-    catch{finish('DWXX write failed.');}
+    const failed=()=>{writeStatus='failed';finish('DWXX write failed.');};
+    try{socket.write(frame,error=>{if(error)failed();else writeStatus='complete';});}
+    catch{failed();}
    });
   }finally{this.busy=false;}
+ }
+
+ // Observe frame types before decoding so rejected and queued frames count too.
+ observeFrame(connection:string,type:number){
+  if(this.pending?.connection!==connection)return;
+  const {frames}=this.pending;
+  frames.set(type,(frames.get(type)??0)+1);
  }
 
  receive(connection:string,reply:{serverFlag:number;text:string}){

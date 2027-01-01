@@ -12,7 +12,7 @@ import {heartbeatRelayInfo} from '../protocols/gt06/heartbeat.js';
 
 interface Dependencies {
  registry:ProtocolRegistry;framing:FramingRegistry;resolver:DeviceProtocolResolver;
- commands:Pick<RelayDispatcher,'receive'|'bind'|'unbind'>&Partial<Pick<RelayDispatcher,'heartbeat'>>;logger:Pick<Logger,'info'|'warn'>;timeoutMs:number;
+ commands:Pick<RelayDispatcher,'receive'|'bind'|'unbind'>&Partial<Pick<RelayDispatcher,'heartbeat'|'locationQuery'>>;logger:Pick<Logger,'info'|'warn'>;timeoutMs:number;
  persist(location:NormalizedLocation):Promise<{deviceId:string;vehicleId:string|null}|null>;
  heartbeat(identity:string,at:Date,metadata:Record<string,unknown>):Promise<unknown>;
  markPacketSeen?(deviceId:string,receivedAt:Date):Promise<void>;
@@ -38,6 +38,7 @@ export function attachTrackerSocket(socket:Socket,deps:Dependencies){
   connection.context.framingFamily=framer.name;
   const extracted=framer.extract(bytes);connection.buffer.clear();if(extracted.remainder.length)connection.buffer.append(extracted.remainder);
   for(const frame of extracted.frames){
+   commands.locationQuery?.observeFrame(connection.context.connectionId,frame[gt06ProtocolOffset(frame)]);
    const ackStart=performance.now(),fastAck=immediateControlAck(registry,frame,socket,connection.context.protocol);
    let acknowledged=Boolean(fastAck);
    if(fastAck){const ackLatencyMs=performance.now()-ackStart;logger.info({...fields(),hex:fastAck.toString('hex'),packetType:frame[gt06ProtocolOffset(frame)],ackLatencyMs,receivedToAckMs:Date.now()-+receivedAt},'tracker control ACK sent');if(ackLatencyMs>1000||Date.now()-+receivedAt>1000)logger.warn({...fields(),ackLatencyMs},'tracker ACK latency above 1 second');}
