@@ -38,6 +38,7 @@ describe('GT06 heartbeat 0x13 (vendor vector)',()=>{
 });
 describe('GT06 alarm 0x16 status block',()=>{
   it('distinguishes an external power failure from a low battery or relay cut',()=>{
+    expect(decoder.decode(alarm(0x50,4,4,0),new Date()).location?.metadata).toMatchObject({powerFailure:true});
     expect(decoder.decode(alarm(0x40,4,4,0x02),new Date()).location?.metadata).toMatchObject({powerFailure:true,externalPower:false});
     expect(decoder.decode(alarm(0xc4,1,4,0x0e),new Date()).location?.metadata).toMatchObject({powerFailure:false,externalPower:true});
   });

@@ -19,5 +19,5 @@ export function terminalStatus(body:Buffer,type:number):{terminalInfo:number;cha
  return {terminalInfo:info,charging:(info&0x04)!==0,acc:(info&0x02)!==0,gpsOn:(info&0x40)!==0,relayCut:(info&0x80)!==0,voltageLevel:voltage<=6?voltage:null,gsmSignal:gsm<=4?gsm:null};
 }
 function terminalMetadata(body:Buffer,type:number):Record<string,unknown> {
- const status=terminalStatus(body,type);return status?{terminal:status,externalPower:status.charging,powerFailure:body[30]===0x02}:{};
+ const status=terminalStatus(body,type);return status?{terminal:status,externalPower:status.charging,powerFailure:body[30]===0x02||((status.terminalInfo>>3)&7)===2}:{};
 }

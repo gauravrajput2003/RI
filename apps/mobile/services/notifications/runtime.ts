@@ -16,7 +16,7 @@ import {prepareIosVehicleSounds} from './ios-sounds';
 import {playParkingAlarm,stopParkingAlarm} from './parking-sound';
 import {playVehicleChime} from './chime';
 
-const stateEvents=new Set(['VEHICLE_IDLE','VEHICLE_RUNNING','VEHICLE_STOPPED','VEHICLE_UNREACHABLE']);
+const stateEvents=new Set(['VEHICLE_IDLE','VEHICLE_RUNNING','VEHICLE_STOPPED','VEHICLE_UNREACHABLE','BATTERY_DISCONNECTED']);
 
 export function startNotificationRuntime(queryClient?:QueryClient){
  if(config.demoMode)return()=>{};
@@ -29,6 +29,10 @@ export function startNotificationRuntime(queryClient?:QueryClient){
  let lastPushToken:string|null=null;
  const channels=async()=>{
   if(Platform.OS!=='android'||!Notifications)return;
+  for(const vibrate of [true,false])await Notifications.setNotificationChannelAsync(`vehicle-power-voice-v1-${vibrate?'vibrate':'quiet'}`,{
+   name:`Main power disconnected (${vibrate?'vibration':'no vibration'})`,importance:Notifications.AndroidImportance.HIGH,
+   sound:'vehicle_power_disconnected.wav',enableVibrate:vibrate,vibrationPattern:vibrate?[0,250,100,250]:[0],
+  });
   for(const kind of ['running','idle','stopped'])for(const vibrate of [true,false])await Notifications.setNotificationChannelAsync(`vehicle-voice-${kind}-${vibrate?'vibrate':'quiet'}`,{
    name:`Spoken vehicle ${kind} (${vibrate?'vibration':'no vibration'})`,importance:Notifications.AndroidImportance.HIGH,
    sound:`vehicle_${kind}.wav`,enableVibrate:vibrate,vibrationPattern:vibrate?[0,250,100,250]:[0],
@@ -80,7 +84,7 @@ export function startNotificationRuntime(queryClient?:QueryClient){
   // Web/Expo Go can still receive foreground events; neither can receive this
   // project's native phone push token without an installed build.
   const body={installationId,expoToken,platform:expoToken?Platform.OS:'web',refreshToken:current.tokens.refreshToken,
-   enabled:settings.alertNotification,sound:settings.sound,vibration:settings.vibration,voice:settings.voiceAssistance,voiceVehicles};
+   enabled:settings.alertNotification,sound:settings.sound,vibration:settings.vibration,voice:settings.voiceAssistance,powerVoiceChannel:Platform.OS==='android'&&Boolean(expoToken),voiceVehicles};
   const response=await api.put<{data:{userId:string}}>('/mobile/push-device',body);
   if(disposed||version!==generation||useAuthStore.getState().sessionKey!==auth.sessionKey)return;
   await AsyncStorage.setItem(PUSH_SESSION,JSON.stringify({userId:response.data.data.userId,sessionKey:auth.sessionKey,

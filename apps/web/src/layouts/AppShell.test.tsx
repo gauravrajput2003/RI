@@ -69,4 +69,9 @@ it('shows live vehicle transitions once, speaks after opt-in, and reconnects wit
  expect(within(panel).getByText(offline.message)).toBeVisible();
  expect(speak).toHaveBeenCalledTimes(3);
  expect(speak.mock.calls[2][0].text).toBe('Vehicle H R T Y 6 7 8 9 is unreachable.');
+ const cut={...idle,id:'power',eventType:'BATTERY_DISCONNECTED',message:'Vehicle HRTY6789 main power has been disconnected.'};
+ act(()=>{receiveAfterRefresh(cut);receiveAfterRefresh(cut)});
+ expect(within(panel).getByText(cut.message)).toBeVisible();
+ expect(speak).toHaveBeenCalledTimes(4);
+ expect(speak.mock.calls[3][0].text).toBe('Vehicle H R T Y 6 7 8 9 main power has been disconnected.');
 });

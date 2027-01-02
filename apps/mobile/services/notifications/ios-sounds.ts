@@ -8,7 +8,7 @@ export function vehicleSoundName(id:string,number:string,eventType:string){
 export async function prepareIosVehicleSounds(isCurrent:()=>boolean):Promise<string[]>{
  const module=requireOptionalNativeModule<{prepareSound(text:string,name:string):Promise<string>}>('VehicleVoice');
  if(!module)throw new Error('Install a build containing vehicle voice sounds');
- const ready:string[]=[],events=[['VEHICLE_RUNNING','has started'],['VEHICLE_IDLE','is idle'],['VEHICLE_STOPPED','has stopped'],['VEHICLE_UNREACHABLE','is unreachable']] as const;
+ const ready:string[]=[],events=[['VEHICLE_RUNNING','has been started'],['VEHICLE_IDLE','is idle'],['VEHICLE_STOPPED','has stopped'],['VEHICLE_UNREACHABLE','is unreachable']] as const;
  let cursor:string|undefined;
  do{
   const page=await getVehicles(cursor);

@@ -9,8 +9,8 @@ import {env} from '../../config/env.js';
 import {packetDeadline,unreachableEventKey,vehicleActivityJoin} from '../vehicles/activity.js';
 
 export function stateAlert(state:string,vehicleNumber:string) {
- const messages:Record<string,string>={MOVING:`Vehicle ${vehicleNumber} has started.`,IDLE:`Vehicle ${vehicleNumber} is idle.`,STOPPED:`Vehicle ${vehicleNumber} has stopped.`};
- const eventTypes:Record<string,string>={MOVING:'VEHICLE_RUNNING',IDLE:'VEHICLE_IDLE',STOPPED:'VEHICLE_STOPPED'};
+ const messages:Record<string,string>={STARTED:`Vehicle ${vehicleNumber} has been started.`,IDLE:`Vehicle ${vehicleNumber} is idle.`,STOPPED:`Vehicle ${vehicleNumber} has stopped.`};
+ const eventTypes:Record<string,string>={STARTED:'VEHICLE_RUNNING',IDLE:'VEHICLE_IDLE',STOPPED:'VEHICLE_STOPPED'};
  return messages[state]?{message:messages[state],eventType:eventTypes[state]}:null;
 }
 export const refreshHash=(token:string)=>createHash('sha256').update(token).digest('hex');
@@ -18,7 +18,7 @@ export const refreshHash=(token:string)=>createHash('sha256').update(token).dige
 // Recheck ownership, active login and notification permission at delivery time.
 export async function recipients(vehicleId:string) {
  // A registration belongs to the login session even when its refresh token rotates.
- const result=await query<{id:string;user_id:string;expo_token:string|null;platform:string;sound:boolean;vibration:boolean;voice:boolean;voice_vehicles:string[];enabled_at:Date|string}>(`
+ const result=await query<{id:string;user_id:string;expo_token:string|null;platform:string;sound:boolean;vibration:boolean;voice:boolean;voice_vehicles:string[];power_voice_channel:boolean;enabled_at:Date|string}>(`
  WITH RECURSIVE owners AS (SELECT owner_id id FROM vehicles WHERE id=$1
  UNION ALL SELECT u.owner_id FROM users u JOIN owners o ON u.id=o.id WHERE u.owner_id IS NOT NULL)
  SELECT d.*,GREATEST(d.updated_at,COALESCE((SELECT p.updated_at FROM mobile_vehicle_notification_preferences p WHERE p.user_id=d.user_id AND p.vehicle_id=$1),d.updated_at)) enabled_at FROM mobile_push_devices d JOIN users u ON u.id=d.user_id
@@ -34,7 +34,8 @@ export async function recipients(vehicleId:string) {
 }
 
 export async function collectTransitions(emit:(userId:string,payload:Record<string,unknown>)=>void,
- publishState:(vehicleId:string,payload:Record<string,unknown>)=>Promise<void>=async()=>{}) {
+ publishState:(vehicleId:string,payload:Record<string,unknown>)=>Promise<void>=async()=>{},
+ refreshStatus:(vehicleId:string)=>Promise<void>=async()=>{}) {
  const vehicles=await query<{id:string;vehicle_number:string;state:string;state_since_at:Date|null;last_seen_at:Date|null;assignment_id:string}>(`
  WITH current_states AS (
   SELECT v.id,v.vehicle_number,activity.last_seen_at,activity.active_assignment_id AS assignment_id,
@@ -48,7 +49,7 @@ export async function collectTransitions(emit:(userId:string,payload:Record<stri
  WHERE (c.state='UNREACHABLE' AND t.state IS DISTINCT FROM c.state)
     OR (c.state<>'UNREACHABLE' AND c.last_seen_at IS NOT NULL AND t.state='UNREACHABLE' AND NOT EXISTS(
       SELECT 1 FROM live_vehicle_status_events e JOIN vehicle_device_assignments a ON a.id=e.assignment_id
-      WHERE a.vehicle_id=c.id AND e.processed_at IS NULL
+      WHERE a.vehicle_id=c.id AND e.processed_at IS NULL AND e.occurred_at<=now()
     ))`,[env.PACKET_UNREACHABLE_TIMEOUT_SECONDS]);
  for(const vehicle of vehicles.rows){
   const unreachable=vehicle.state==='UNREACHABLE';
@@ -59,21 +60,14 @@ export async function collectTransitions(emit:(userId:string,payload:Record<stri
    if(prior.state===vehicle.state||(!unreachable&&prior.state!=='UNREACHABLE'))return null;
    const sequence=Number(prior.sequence)+1;
    await client.query('UPDATE mobile_vehicle_transitions SET state=$2,sequence=$3,updated_at=now() WHERE vehicle_id=$1',[vehicle.id,vehicle.state,sequence]);
-   const eventTime=unreachable?vehicle.state_since_at:vehicle.last_seen_at;
-   const targets=devices.filter(device=>eventTime&&+new Date(device.enabled_at)<=+eventTime);
-   if(!unreachable){
-    const alert=stateAlert(vehicle.state,vehicle.vehicle_number);
-    if(!alert)return null;
-    if(!eventTime||Date.now()-+eventTime>300000)return null;
-    const payload={id:randomUUID(),vehicleId:vehicle.id,vehicleNumber:vehicle.vehicle_number,
-     assignmentId:vehicle.assignment_id,...alert,occurredAt:eventTime.toISOString()};
-    return queueVehicleAlert(client,'recovery',sequence,payload,targets);
-   }
+   if(!unreachable)return {users:[],payload:null};
+   const targets=devices.filter(device=>vehicle.state_since_at&&+new Date(device.enabled_at)<=+vehicle.state_since_at);
    const payload={id:randomUUID(),vehicleId:vehicle.id,vehicleNumber:vehicle.vehicle_number,eventType:'VEHICLE_UNREACHABLE',
     message:`Vehicle ${vehicle.vehicle_number} is unreachable.`,occurredAt:new Date().toISOString()};
    return queueVehicleAlert(client,'state',sequence,payload,targets,new Date(vehicle.state_since_at!));
   });
-  if(result){
+  if(result)await refreshStatus(vehicle.id).catch(error=>logger.warn({err:error},'Live status refresh failed'));
+  if(result?.payload){
    for(const userId of result.users)emit(userId,result.payload);
    await publishState(vehicle.id,result.payload).catch(error=>logger.warn({err:error},'Live tracker state notification delivery failed'));
   }
@@ -82,14 +76,14 @@ export async function collectTransitions(emit:(userId:string,payload:Record<stri
 
 type MotionEvent = {
  id:string; assignment_id:string; vehicle_id:string; vehicle_number:string; deliver:boolean;
- state:string; previous_state:string; current_speed:number|null; current_ignition:boolean|null; occurred_at:Date; last_seen_at:Date|null;
+ alert_kind:string|null; state:string; previous_state:string; current_speed:number|null; current_ignition:boolean|null; occurred_at:Date; last_seen_at:Date|null;
 };
 export async function collectMotionTransitions(
  emit:(userId:string,payload:Record<string,unknown>)=>void,
  publishStatus:(vehicleId:string,payload:Record<string,unknown>)=>Promise<void>=async()=>{},
  publishNotification:(vehicleId:string,payload:Record<string,unknown>)=>Promise<void>=async()=>{},
 ) {
- const pending=await query<{id:string}>('SELECT id FROM live_vehicle_status_events WHERE processed_at IS NULL ORDER BY id LIMIT 50');
+ const pending=await query<{id:string}>('SELECT id FROM live_vehicle_status_events WHERE processed_at IS NULL AND occurred_at<=now() ORDER BY occurred_at,id LIMIT 50');
  for(const {id} of pending.rows){
   const result=await transaction(async client=>{
    const event=(await client.query<MotionEvent>(`
@@ -98,26 +92,26 @@ export async function collectMotionTransitions(
       AND v.deleted_at IS NULL AND now()<${packetDeadline('activity.packet_clock_at','$2')} AS deliver
     FROM live_vehicle_status_events e JOIN vehicle_device_assignments a ON a.id=e.assignment_id
     JOIN vehicles v ON v.id=a.vehicle_id ${vehicleActivityJoin}
-    WHERE e.id=$1 AND e.processed_at IS NULL FOR UPDATE OF e SKIP LOCKED`,[id,env.PACKET_UNREACHABLE_TIMEOUT_SECONDS])).rows[0];
+    WHERE e.id=$1 AND e.processed_at IS NULL AND e.occurred_at<=now() FOR UPDATE OF e SKIP LOCKED`,[id,env.PACKET_UNREACHABLE_TIMEOUT_SECONDS])).rows[0];
    if(!event)return null;
    await client.query('UPDATE live_vehicle_status_events SET processed_at=now() WHERE id=$1',[id]);
    if(!event.deliver||Date.now()-+event.occurred_at>300000)return null;
    const at=event.occurred_at.toISOString();
    const status={vehicle_id:event.vehicle_id,state:event.state,ignition:event.current_ignition,current_speed:event.current_speed,
     status_since_at:at,status_checked_at:at,server_received_at:at,last_seen_at:event.last_seen_at?.toISOString()??null,unreachable:false};
-   const alert=stateAlert(event.state,event.vehicle_number);
-   if(!alert)return {status,notification:null};
+   const alert=stateAlert(event.alert_kind??"",event.vehicle_number);
    await client.query(`UPDATE mobile_vehicle_transitions SET state=$2,updated_at=now()
      WHERE vehicle_id=$1 AND state='UNREACHABLE'`,[event.vehicle_id,event.state]);
+   if(!alert)return {status,notification:null};
    const targets=(await recipients(event.vehicle_id)).filter(device=>+new Date(device.enabled_at)<=+event.occurred_at);
    const payload={id:randomUUID(),vehicleId:event.vehicle_id,vehicleNumber:event.vehicle_number,assignmentId:event.assignment_id,...alert,occurredAt:at};
-   return {status,notification:await queueVehicleAlert(client,'motion',event.id,payload,targets)};
+   return {status:event.alert_kind==='IDLE'?null:status,notification:await queueVehicleAlert(client,'motion',event.id,payload,targets)};
   });
   if(!result)continue;
-  await publishStatus(result.status.vehicle_id,result.status).catch(error=>logger.warn({err:error},'Live status delivery failed'));
+  if(result.status)await publishStatus(result.status.vehicle_id,result.status).catch(error=>logger.warn({err:error},'Live status delivery failed'));
   if(result.notification){
    for(const userId of result.notification.users)emit(userId,result.notification.payload);
-   await publishNotification(result.status.vehicle_id,result.notification.payload).catch(error=>logger.warn({err:error},'Live motion notification delivery failed'));
+   await publishNotification(result.notification.payload.vehicleId,result.notification.payload).catch(error=>logger.warn({err:error},'Live motion notification delivery failed'));
   }
  }
 }
@@ -145,8 +139,8 @@ export async function enqueueOverspeedAlert(client:PoolClient,sequence:number,pa
  return queueVehicleAlert(client,'overspeed',sequence,payload,targets);
 }
 
-export async function collectPowerCuts(emit:(userId:string,payload:Record<string,unknown>)=>void){
- const events=(await query<{id:string}>('SELECT id FROM tracker_power_cut_events WHERE processed_at IS NULL ORDER BY id LIMIT 50')).rows;
+export async function collectPowerCuts(emit:(userId:string,payload:Record<string,unknown>)=>void,publish:(vehicleId:string,payload:Record<string,unknown>)=>Promise<void>=async()=>{}){
+ const events=(await query<{id:string}>('SELECT id FROM tracker_power_cut_events WHERE alarm_confirmed AND processed_at IS NULL ORDER BY id LIMIT 50')).rows;
  for(const pending of events){
   const result=await transaction(async client=>{
    const event=(await client.query<{id:string;vehicle_id:string;vehicle_number:string;occurred_at:Date;deliver:boolean}>(`
@@ -161,10 +155,13 @@ export async function collectPowerCuts(emit:(userId:string,payload:Record<string
    const at=+event.occurred_at;
    const targets=Date.now()-at<=300000?(await recipients(event.vehicle_id)).filter(d=>+new Date(d.enabled_at)<=at):[];
    const payload={id:randomUUID(),vehicleId:event.vehicle_id,vehicleNumber:event.vehicle_number,eventType:'BATTERY_DISCONNECTED',
-    message:`Battery disconnected with vehicle number ${event.vehicle_number}.`,occurredAt:event.occurred_at.toISOString()};
+    message:`Vehicle ${event.vehicle_number} main power has been disconnected.`,occurredAt:event.occurred_at.toISOString()};
    return queueVehicleAlert(client,'power',event.id,payload,targets);
   });
-  if(result)for(const userId of result.users)emit(userId,result.payload);
+  if(result){
+   for(const userId of result.users)emit(userId,result.payload);
+   await publish(result.payload.vehicleId,result.payload).catch(error=>logger.warn({err:error},'Live power notification delivery failed'));
+  }
  }
 }
 
@@ -173,9 +170,10 @@ export async function enqueueParkingPush(client:PoolClient,vehicleId:string,sequ
  for(const device of (await recipients(vehicleId)).filter(device=>device.expo_token))if(await parkingReadPermission(device.user_id))await client.query(`INSERT INTO mobile_push_outbox(event_id,device_id,vehicle_id,source,sequence,payload) VALUES($1,$2,$3,'parking',$4,$5) ON CONFLICT DO NOTHING`,[payload.id,device.id,vehicleId,sequence,JSON.stringify(payload)]);
 }
 
-export function pushMessages(device:{expo_token:string|null;platform:string;sound:boolean;vibration:boolean;voice:boolean;user_id:string;voice_vehicles?:string[]},payload:Record<string,unknown>) {
+export function pushMessages(device:{expo_token:string|null;platform:string;sound:boolean;vibration:boolean;voice:boolean;user_id:string;power_voice_channel?:boolean;voice_vehicles?:string[]},payload:Record<string,unknown>) {
  const androidVoice=device.platform==='android'&&device.voice;
- const data={...payload,userId:device.user_id,...(androidVoice?{speakVehicle:true}:{})};
+ const recorded=androidVoice&&device.sound&&device.power_voice_channel&&payload.eventType==='BATTERY_DISCONNECTED';
+ const data={...payload,...(recorded?{recordedPower:true}:{}),userId:device.user_id,...(androidVoice?{speakVehicle:true}:{})};
  if(String(payload.eventType).startsWith('PARKING_'))return [{to:device.expo_token,title:'Parking Movement Alert',body:payload.message,data,sound:device.sound||device.voice?'default':undefined,channelId:`vehicle-alerts-${device.sound||device.voice?'sound':'silent'}-${device.vibration?'vibrate':'quiet'}`,priority:'high',ttl:120}];
  const kind=String(payload.eventType??'VEHICLE_RUNNING').replace('VEHICLE_','').toLowerCase();
  const genericSound=`vehicle_${kind}.wav`;
@@ -185,14 +183,16 @@ export function pushMessages(device:{expo_token:string|null;platform:string;soun
  // for the notification tone and let the app speak the plate from the payload.
  const prepared=device.platform==='ios'&&device.voice&&device.voice_vehicles?.includes(String(payload.vehicleId));
  const bundledVoice=device.platform==='ios'&&device.voice&&(['running','idle','stopped'].includes(kind)||(kind==='unreachable'&&prepared));
- const sound=bundledVoice?(prepared?iosSound:genericSound):device.sound?'default':undefined;
- const channelId=bundledVoice?`vehicle-voice-${kind}-${device.vibration?'vibrate':'quiet'}`:`vehicle-alerts-${device.sound?'sound':'silent'}-${device.vibration?'vibrate':'quiet'}`;
- const title=payload.eventType==='VEHICLE_OVERSPEED'?'Vehicle Overspeed':payload.eventType==='BATTERY_DISCONNECTED'?`Battery Disconnected – Vehicle ${payload.vehicleNumber}`:payload.eventType==='VEHICLE_UNREACHABLE'?'Vehicle Unreachable':'Vehicle alert';
+ const sound=recorded?'vehicle_power_disconnected.wav':bundledVoice?(prepared?iosSound:genericSound):device.sound?'default':undefined;
+ const channelId=recorded?`vehicle-power-voice-v1-${device.vibration?'vibrate':'quiet'}`:bundledVoice?`vehicle-voice-${kind}-${device.vibration?'vibrate':'quiet'}`:`vehicle-alerts-${device.sound?'sound':'silent'}-${device.vibration?'vibrate':'quiet'}`;
+ const title=payload.eventType==='VEHICLE_OVERSPEED'?'Vehicle Overspeed':payload.eventType==='BATTERY_DISCONNECTED'?'Main power disconnected':payload.eventType==='VEHICLE_UNREACHABLE'?'Vehicle Unreachable':'Vehicle alert';
  const messages:Record<string,unknown>[]=[{to:device.expo_token,title,body:payload.message,
   data,sound,channelId,priority:'high',ttl:300}];
  // Separate silent headless event enables best-effort Android TTS without
  // sacrificing OS-rendered notification delivery if background JS is delayed.
- if(androidVoice)messages.push({to:device.expo_token,data:{...data,voiceOnly:true},priority:'high',ttl:300});
+ // The recorded channel starts with the visible push. Its own task starts TTS
+ // after the clip, so an earlier data-only delivery cannot talk over it.
+ if(androidVoice&&!recorded)messages.push({to:device.expo_token,data:{...data,voiceOnly:true},priority:'high',ttl:300});
  return messages;
 }
 

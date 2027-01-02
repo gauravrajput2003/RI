@@ -31,6 +31,8 @@ if(Platform.OS==='android'&&isNativePushAvailable()&&!TaskManager.isTaskDefined(
  const auth=JSON.parse(await tokenStorage.getItem('fleet.auth.tokens')??'null');
  if(!saved?.enabled||!saved.voice||saved.userId!==alert.userId||!auth?.sessionKey||saved.sessionKey!==auth.sessionKey)return;
  const speech=backgroundSpeech.catch(()=>{}).then(async()=>{
+  // Allow the three-second native notification clip to finish first.
+  if(alert.recordedPower&&alert.eventType==='BATTERY_DISCONNECTED')await new Promise(resolve=>setTimeout(resolve,3600));
   const latest=JSON.parse(await AsyncStorage.getItem(PUSH_SESSION)??'null');
   const latestAuth=JSON.parse(await tokenStorage.getItem('fleet.auth.tokens')??'null');
   const preferences=JSON.parse(await AsyncStorage.getItem('fleet.settings.v1')??'null');

@@ -44,19 +44,25 @@ let reachabilityBusy=false;
 const reachabilitySweep=setInterval(()=>{
  if(reachabilityBusy)return;
  reachabilityBusy=true;
- void collectTransitions(emitMobileAlert,async(id,payload)=>{
-  await publishVehicleNotification(io,id,payload);
+ void collectTransitions(emitMobileAlert,(id,payload)=>publishVehicleNotification(io,id,payload),async id=>{
   const activity=(await publishedVehicleActivity(id)).rows[0];
   if(activity)await publishVehicleLocation(io,id,{...activity,vehicle_id:id,server_received_at:activity.status_checked_at},'vehicle:status');
  })
   .catch(error=>logger.error({err:error},'state transition collection failed')).finally(()=>{reachabilityBusy=false});
 },1000);reachabilitySweep.unref();
+let powerBusy=false;
+const powerSweep=setInterval(()=>{
+ if(powerBusy)return;
+ powerBusy=true;
+ void collectPowerCuts(emitMobileAlert,(id,payload)=>publishVehicleNotification(io,id,payload))
+  .catch(error=>logger.error({err:error},'power alert collection failed')).finally(()=>{powerBusy=false});
+},500);powerSweep.unref();
 let mobileAlertBusy=false;
 const mobileAlertSweep=setInterval(()=>{if(mobileAlertBusy)return;mobileAlertBusy=true;
- void (async()=>{await collectPowerCuts(emitMobileAlert).catch(error=>logger.error({err:error},'power alert collection failed'));for(const notification of await processParkingModes().catch(error=>{logger.error({err:error},'parking sweep failed');return [];})){await withParkingDelivery(notification as unknown as Record<string,unknown>,()=>publishVehicleNotification(io,notification.vehicleId,notification as unknown as Record<string,unknown>));await publishVehicleParking(io,notification.vehicleId,{vehicleId:notification.vehicleId});}})()
+ void (async()=>{for(const notification of await processParkingModes().catch(error=>{logger.error({err:error},'parking sweep failed');return [];})){await withParkingDelivery(notification as unknown as Record<string,unknown>,()=>publishVehicleNotification(io,notification.vehicleId,notification as unknown as Record<string,unknown>));await publishVehicleParking(io,notification.vehicleId,{vehicleId:notification.vehicleId});}})()
  .catch(error=>logger.error({err:error},'mobile push sweep failed')).finally(()=>{mobileAlertBusy=false});
 },5000);mobileAlertSweep.unref();
 const port=env.PORT??env.API_PORT;
 const host=env.API_HOST||undefined;
 server.listen(port,...(host?[host]:[]),()=>logger.info({port,host:host??'all interfaces'},'api listening'));
-const shutdown=()=>{clearInterval(motionSweep);clearInterval(pushSweep);clearInterval(pushReceiptSweep);clearInterval(motionCleanup);clearInterval(mobileAlertSweep);clearInterval(reachabilitySweep);clearInterval(subscriptionSweep);server.close(()=>pool.end().finally(()=>process.exit(0)))};process.on('SIGTERM',shutdown);process.on('SIGINT',shutdown);
+const shutdown=()=>{clearInterval(powerSweep);clearInterval(motionSweep);clearInterval(pushSweep);clearInterval(pushReceiptSweep);clearInterval(motionCleanup);clearInterval(mobileAlertSweep);clearInterval(reachabilitySweep);clearInterval(subscriptionSweep);server.close(()=>pool.end().finally(()=>process.exit(0)))};process.on('SIGTERM',shutdown);process.on('SIGINT',shutdown);

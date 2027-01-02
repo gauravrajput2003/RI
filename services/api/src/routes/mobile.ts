@@ -44,7 +44,7 @@ mobileApi.get('/vehicle-subscriptions',permission(P.subscriptionView),route(asyn
  res.setHeader('Cache-Control','no-store');
  res.json({success:true,data,nextCursor:rows.length>100?data.at(-1)?.id:null});
 }));
-const pushDeviceBody=z.object({installationId:z.string().uuid(),expoToken:z.string().regex(/^(ExponentPushToken|ExpoPushToken)\[[A-Za-z0-9_-]+\]$/).nullable(),platform:z.enum(['android','ios','web']),refreshToken:z.string().min(1),enabled:z.boolean(),sound:z.boolean(),vibration:z.boolean(),voice:z.boolean(),voiceVehicles:z.array(z.string().uuid()).max(5000).default([])});
+const pushDeviceBody=z.object({installationId:z.string().uuid(),expoToken:z.string().regex(/^(ExponentPushToken|ExpoPushToken)\[[A-Za-z0-9_-]+\]$/).nullable(),platform:z.enum(['android','ios','web']),refreshToken:z.string().min(1),enabled:z.boolean(),sound:z.boolean(),vibration:z.boolean(),voice:z.boolean(),powerVoiceChannel:z.boolean().default(false),voiceVehicles:z.array(z.string().uuid()).max(5000).default([])});
 mobileApi.put('/push-device',permission(P.notificationsView),route(async(req,res)=>{
  const body=pushDeviceBody.parse(req.body),hash=refreshHash(body.refreshToken);
  const {rows:[login]}=await query<{active:boolean}>('SELECT revoked_at IS NULL AND expires_at>now() AS active FROM refresh_tokens WHERE user_id=$1 AND token_hash=$2',[req.user!.id,hash]);
@@ -54,12 +54,12 @@ mobileApi.put('/push-device',permission(P.notificationsView),route(async(req,res
   if((await client.query('SELECT 1 FROM mobile_push_devices WHERE id=$1 AND user_id<>$2',[body.installationId,req.user!.id])).rows.length)throw new AppError(403,'FORBIDDEN','This installation belongs to another account');
   // An installation or push token may move only through a fresh authenticated registration.
   await client.query('DELETE FROM mobile_push_devices WHERE expo_token=$1 AND id<>$2',[body.expoToken,body.installationId]);
-  await client.query(`INSERT INTO mobile_push_devices(id,user_id,expo_token,platform,refresh_token_hash,enabled,sound,vibration,voice,voice_vehicles)
-   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(id) DO UPDATE SET user_id=EXCLUDED.user_id,expo_token=EXCLUDED.expo_token,
-   platform=EXCLUDED.platform,refresh_token_hash=EXCLUDED.refresh_token_hash,enabled=EXCLUDED.enabled,sound=EXCLUDED.sound,vibration=EXCLUDED.vibration,voice=EXCLUDED.voice,voice_vehicles=EXCLUDED.voice_vehicles,
+  await client.query(`INSERT INTO mobile_push_devices(id,user_id,expo_token,platform,refresh_token_hash,enabled,sound,vibration,voice,voice_vehicles,power_voice_channel)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(id) DO UPDATE SET user_id=EXCLUDED.user_id,expo_token=EXCLUDED.expo_token,
+   platform=EXCLUDED.platform,refresh_token_hash=EXCLUDED.refresh_token_hash,enabled=EXCLUDED.enabled,sound=EXCLUDED.sound,vibration=EXCLUDED.vibration,voice=EXCLUDED.voice,voice_vehicles=EXCLUDED.voice_vehicles,power_voice_channel=EXCLUDED.power_voice_channel,
    updated_at=CASE WHEN (mobile_push_devices.enabled,mobile_push_devices.voice,mobile_push_devices.expo_token)
      IS DISTINCT FROM (EXCLUDED.enabled,EXCLUDED.voice,EXCLUDED.expo_token) THEN now() ELSE mobile_push_devices.updated_at END`,
-  [body.installationId,req.user!.id,body.expoToken,body.platform,hash,body.enabled,body.sound,body.vibration,body.voice,JSON.stringify(body.voiceVehicles)]);
+  [body.installationId,req.user!.id,body.expoToken,body.platform,hash,body.enabled,body.sound,body.vibration,body.voice,JSON.stringify(body.voiceVehicles),body.powerVoiceChannel]);
  });
  res.json({success:true,data:{userId:req.user!.id}});
 }));

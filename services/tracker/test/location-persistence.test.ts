@@ -19,6 +19,8 @@ it('stores repeated receptions and keeps delayed positions outside a new assignm
     CREATE FUNCTION ST_SetSRID(point,integer) RETURNS point LANGUAGE SQL AS 'SELECT $1';
     CREATE FUNCTION ST_DWithin(point,point,double precision) RETURNS boolean LANGUAGE SQL AS 'SELECT ($1 <-> $2)*111000 <= $3';`);
   await db.exec(await readFile(new URL('../../../database/migrations/039_tracker_ignition_observation.sql',import.meta.url),'utf8').then(sql=>sql.split('CREATE OR REPLACE FUNCTION')[0]));
+  await db.exec('CREATE TABLE mobile_push_devices(id uuid PRIMARY KEY)');
+  for(const file of ['040_live_vehicle_status_events','043_ignition_and_idle_alerts'])await db.exec(await readFile(new URL('../../../database/migrations/'+file+'.sql',import.meta.url),'utf8'));
   const owner=(await db.query<{id:string}>("INSERT INTO users(email,password_hash,role) VALUES('test@example.invalid','fixture','SUPER_ADMIN') RETURNING id")).rows[0].id;
   const vehicle=(await db.query<{id:string}>("INSERT INTO vehicles(owner_id,vehicle_number) VALUES($1,'TEST') RETURNING id",[owner])).rows[0].id;
   const device=(await db.query<{id:string}>("INSERT INTO devices(imei,identity_value,protocol) VALUES('864943046906604','864943046906604','GT06') RETURNING id")).rows[0].id;
@@ -44,7 +46,10 @@ it('stores repeated receptions and keeps delayed positions outside a new assignm
   await persist({...point,trackerTimestamp:at(2),serverReceivedAt:at(5),gpsValid:false,metadata:{powerFailure:true,externalPower:false}});
   expect((await db.query('SELECT connected FROM tracker_external_power')).rows).toEqual([{connected:true}]);
   await markHeartbeat(point.imei,at(6),{externalPower:false});
-  expect((await db.query('SELECT occurred_at FROM tracker_power_cut_events ORDER BY id')).rows).toEqual([{occurred_at:at(2)},{occurred_at:at(6)}]);
+  expect((await db.query('SELECT occurred_at FROM tracker_power_cut_events ORDER BY id')).rows).toEqual([{occurred_at:at(2)}]);
+  await markHeartbeat(point.imei,at(7),{externalPower:false,powerFailure:true,ignition:false});
+  await markHeartbeat(point.imei,at(8),{externalPower:false,powerFailure:true,ignition:false});
+  expect((await db.query('SELECT occurred_at FROM tracker_power_cut_events WHERE alarm_confirmed ORDER BY id')).rows).toEqual([{occurred_at:at(2)},{occurred_at:at(7)}]);
   const locationsBeforeHeartbeats=(await db.query('SELECT count(*)::int AS count FROM locations')).rows;
   for(const elapsed of [176,346,516])await markHeartbeat(point.imei,at(elapsed),{externalPower:false,ignition:false,gpsPositioned:true});
   expect((await db.query('SELECT last_seen_at,last_location_at FROM devices WHERE id=$1',[device])).rows)

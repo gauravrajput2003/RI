@@ -6,7 +6,7 @@ import {io} from 'socket.io-client';
 import {getTokens} from '../../lib/auth';
 
 type LiveAlert={id:string;message:string;eventType?:string;vehicleNumber?:string};
-const motionTypes=new Set(['VEHICLE_RUNNING','VEHICLE_IDLE','VEHICLE_STOPPED','VEHICLE_UNREACHABLE']);
+const motionTypes=new Set(['VEHICLE_RUNNING','VEHICLE_IDLE','VEHICLE_STOPPED','VEHICLE_UNREACHABLE','BATTERY_DISCONNECTED']);
 function chime(context:AudioContext){
   const tone=context.createOscillator(),gain=context.createGain(),now=context.currentTime;
   tone.frequency.value=880;

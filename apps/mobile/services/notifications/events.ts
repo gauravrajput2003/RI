@@ -1,4 +1,4 @@
-export interface VehicleAlert {id:string;vehicleId:string;vehicleNumber:string;eventType:string;message:string;occurredAt:string;userId?:string;voiceOnly?:boolean;speakVehicle?:boolean;radius?:number}
+export interface VehicleAlert {id:string;vehicleId:string;vehicleNumber:string;eventType:string;message:string;occurredAt:string;userId?:string;voiceOnly?:boolean;speakVehicle?:boolean;recordedPower?:boolean;radius?:number}
 export const isParkingWarning=(alert:VehicleAlert)=>alert.eventType==='PARKING_MOVEMENT'||alert.eventType==='PARKING_REMINDER';
 export function alertMessage(alert:VehicleAlert){
  if(isParkingWarning(alert)){const distance=typeof alert.radius==='number'&&Number.isFinite(alert.radius)&&alert.radius>0?`more than ${alert.radius} metres from`:'away from';return `Warning! Vehicle ${alert.vehicleNumber} has moved ${distance} its parking place. Please check your vehicle now.`;}
