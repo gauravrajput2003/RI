@@ -25,14 +25,14 @@ const lastPacketTime=(lastSeen:Date|string|null)=>lastSeen==null?NaN:new Date(la
 /** Diagnostic cadence only; does not change vehicle/dashboard status. */
 export function packetActivity(lastSeen:Date|string|null,now=new Date()){
   const seen=lastPacketTime(lastSeen),seconds=Number.isFinite(seen)?Math.max(0,(+now-seen)/1000):null;
-  return {seconds_since_last_packet:seconds,packet_health:seconds===null||seconds>env.PACKET_UNREACHABLE_TIMEOUT_SECONDS?'silent':seconds<=env.EXPECTED_PACKET_INTERVAL_SECONDS*2?'on-time':'delayed',expected_packet_interval_seconds:env.EXPECTED_PACKET_INTERVAL_SECONDS,status_checked_at:now.toISOString()};
+  return {seconds_since_last_packet:seconds,packet_health:seconds===null||seconds>=env.PACKET_UNREACHABLE_TIMEOUT_SECONDS?'silent':seconds<=env.EXPECTED_PACKET_INTERVAL_SECONDS*2?'on-time':'delayed',expected_packet_interval_seconds:env.EXPECTED_PACKET_INTERVAL_SECONDS,status_checked_at:now.toISOString()};
 }
 
 /** Read-time status only: never updates current-state merges or location history. */
 export function deviceActivity(packetClockAt: Date | string | null, storedState: DeviceState | null, active = true, now = new Date()) {
   const seen = lastPacketTime(packetClockAt);
   const offlineAt = seen + env.PACKET_UNREACHABLE_TIMEOUT_SECONDS * 1000;
-  const offline = !active || !Number.isFinite(seen) || now.getTime() > offlineAt;
+  const offline = !active || !Number.isFinite(seen) || now.getTime() >= offlineAt;
   return {
     state: (offline ? 'OFFLINE' : storedState && storedState !== 'OFFLINE' && storedState !== 'UNKNOWN' ? storedState : 'ONLINE') as DeviceState,
     unreachable: offline,

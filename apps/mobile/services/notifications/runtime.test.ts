@@ -17,6 +17,8 @@ vi.mock('../../store/authStore',()=>({useAuthStore:{getState:()=>state.auth,subs
 vi.mock('../../store/settingsStore',()=>({useSettingsStore:{getState:()=>state.settings,subscribe:(fn:typeof state.settingsListener)=>{state.settingsListener=fn;return()=>{};}}}));
 import {startNotificationRuntime} from './runtime';
 import {playParkingAlarm} from './parking-sound';
+import {playVehicleChime} from './chime';
+vi.mock('./chime',()=>({playVehicleChime:vi.fn()}));
 vi.mock('./parking-sound',()=>({playParkingAlarm:vi.fn().mockResolvedValue(undefined),stopParkingAlarm:vi.fn()}));
 import {publishMobileAlert} from './events';
 import {useNotificationStore} from '../../store/notificationStore';
@@ -31,6 +33,15 @@ it('registers preferences and speaks a socket/push event once with the real regi
  state.received!({request:{content:{data:{dataString:JSON.stringify({...alert,userId:'client'})}}}});await vi.advanceTimersByTimeAsync(1);
  expect(state.speak).toHaveBeenCalledOnce();expect(state.speak.mock.calls[0][0]).toBe('Vehicle A B 1 2 has started.');
  expect(state.vibrate).toHaveBeenCalledOnce();expect(useNotificationStore.getState().alert?.id).toBe('one');
+ expect(playVehicleChime).toHaveBeenCalledOnce();
+});
+it.each([['VEHICLE_IDLE','is idle'],['VEHICLE_RUNNING','has started'],['VEHICLE_STOPPED','has stopped'],['VEHICLE_UNREACHABLE','is unreachable']])('shows, chimes and speaks %s once',async(eventType,phrase)=>{
+ stop=startNotificationRuntime();await vi.advanceTimersByTimeAsync(500);
+ const alert={id:eventType,vehicleId:'bike',vehicleNumber:'AB12',eventType,message:`Vehicle AB12 ${phrase}.`,occurredAt:new Date().toISOString()};
+ publishMobileAlert(alert);publishMobileAlert(alert);await vi.advanceTimersByTimeAsync(1);
+ expect(useNotificationStore.getState().alert?.message).toBe(alert.message);
+ expect(playVehicleChime).toHaveBeenCalledOnce();
+ expect(state.speak.mock.calls.map(c=>c[0])).toEqual([`Vehicle A B 1 2 ${phrase}.`]);
 });
 it('shows and speaks a real foreground alert when Android push token setup fails',async()=>{
  native.getPushToken.mockRejectedValueOnce(new Error('FCM unavailable'));
@@ -69,6 +80,21 @@ it('shows and speaks an overspeed warning from live vehicle alerts',async()=>{
  publishMobileAlert(alert);await vi.advanceTimersByTimeAsync(1);
  expect(useNotificationStore.getState().alert).toMatchObject(alert);
  expect(state.speak.mock.calls[0][0]).toBe('Vehicle A B 1 2 is overspeeding at 48 km/h.');
+});
+it('speaks each plate promptly from the visible push or its companion, once per event',async()=>{
+ stop=startNotificationRuntime();await vi.advanceTimersByTimeAsync(500);
+ state.appState='background';
+ const idle={id:'first',vehicleId:'bike',userId:'client',speakVehicle:true,vehicleNumber:'HY12AY1010',occurredAt:new Date().toISOString(),eventType:'VEHICLE_IDLE',message:'Vehicle HY12AY1010 is idle.'};
+ const stopped={...idle,id:'second',vehicleId:'other',vehicleNumber:'KA01AB1234',eventType:'VEHICLE_STOPPED',message:'Vehicle has stopped.'};
+ const tasks=[idle,{...idle,voiceOnly:true},stopped].map(alert=>state.backgroundTask!({data:{data:{dataString:JSON.stringify(alert)}}}));
+ await vi.advanceTimersByTimeAsync(1);
+ expect(state.speak.mock.calls[0][0]).toBe('Vehicle H Y 1 2 A Y 1 0 1 0 is idle.');
+ state.speak.mock.calls[0][1].onDone();
+ await vi.advanceTimersByTimeAsync(1);
+ expect(state.speak.mock.calls[1][0]).toBe('Vehicle K A 0 1 A B 1 2 3 4 has stopped.');
+ state.speak.mock.calls[1][1].onDone();
+ await Promise.all(tasks);
+ expect(state.speak).toHaveBeenCalledTimes(2);
 });
 it('serializes background speech and ignores duplicate deliveries',async()=>{
  stop=startNotificationRuntime();await vi.advanceTimersByTimeAsync(500);

@@ -15,7 +15,7 @@ const fleetCte=`${userScopeCte}, fleet AS (
     COALESCE(latest.tracker_timestamp,CASE WHEN latest.latitude IS NOT NULL THEN latest.server_received_at END) AS last_gps_at,
     COALESCE(latest.latitude IS NOT NULL AND COALESCE(latest.tracker_timestamp,latest.server_received_at)<=now()-interval '${GPS_STALE_SECONDS} seconds',false) AS gps_stale,
     latest.address,latest.address_attribution,cell_latest.metadata AS cellular_metadata,cell_latest.protocol AS cell_protocol,cell_latest.server_received_at AS cell_observed_at,
-    CASE WHEN now()>${packetDeadline('d.packet_clock_at','$2')} THEN ${packetDeadline('d.packet_clock_at','$2')} WHEN ds.state_since_at>=d.current_assigned_at THEN ds.state_since_at END AS status_since_at,
+    CASE WHEN now()>=${packetDeadline('d.packet_clock_at','$2')} THEN ${packetDeadline('d.packet_clock_at','$2')} WHEN ds.state_since_at>=d.current_assigned_at THEN ds.state_since_at END AS status_since_at,
     today.today_distance_km,today.today_running_seconds,today.today_stopped_seconds,today.today_avg_speed,today.today_max_speed,
     CASE WHEN last_stop.observed_at IS NULL OR latest.observed_at IS NULL THEN NULL ELSE EXTRACT(EPOCH FROM (latest.observed_at-last_stop.observed_at)) END AS duration_from_last_stop_seconds,
     CASE WHEN last_stop.position IS NULL OR latest.position IS NULL THEN NULL ELSE ST_Distance(last_stop.position,latest.position)/1000.0 END AS distance_from_last_stop_km,
@@ -23,9 +23,9 @@ const fleetCte=`${userScopeCte}, fleet AS (
     CASE
       WHEN NOT v.active THEN 'INACTIVE'
       WHEN d.id IS NULL THEN 'NEW'
-      WHEN now()>${packetDeadline('d.packet_clock_at','$2')} THEN 'UNREACHABLE'
+      WHEN now()>=${packetDeadline('d.packet_clock_at','$2')} THEN 'UNREACHABLE'
       WHEN ds.updated_at>=d.current_assigned_at AND ds.state='STOPPED' THEN 'STOPPED'
-      WHEN v.overspeed_limit IS NOT NULL AND COALESCE(CASE WHEN ds.updated_at>=d.current_assigned_at THEN ds.current_speed ELSE latest.speed END,0)>v.overspeed_limit THEN 'OVERSPEED'
+      WHEN ds.state='MOVING' AND v.overspeed_limit IS NOT NULL AND COALESCE(CASE WHEN ds.updated_at>=d.current_assigned_at THEN ds.current_speed ELSE latest.speed END,0)>v.overspeed_limit THEN 'OVERSPEED'
       WHEN ds.updated_at>=d.current_assigned_at AND ds.state='MOVING' THEN 'RUNNING'
       WHEN ds.updated_at>=d.current_assigned_at AND ds.state='IDLE' THEN 'IDLE'
       ELSE 'NEW'

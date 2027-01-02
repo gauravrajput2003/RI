@@ -60,20 +60,20 @@ describe('GT06 alarm 0x16 status block',()=>{
 describe('persistence merge',()=>{
   const client=()=>({query:vi.fn(async()=>({rows:[{state:'ONLINE'}]}))});
   it('heartbeat writes charge/voltage/gps/relay and gsm; missing fields stay null (COALESCE keeps old values)',async()=>{
-    const db=client();await mergeHeartbeat(db as never,'imei',new Date(),decoder.decode(hex('78 78 0A 13 44 01 04 00 01 00 05 08 45 0D 0A'),new Date()).metadata!,5);
+    const db=client();await mergeHeartbeat(db as never,'imei',new Date(),decoder.decode(hex('78 78 0A 13 44 01 04 00 01 00 05 08 45 0D 0A'),new Date()).metadata!);
     const [sql,values]=db.query.mock.calls[1] as unknown as [string,unknown[]];
     expect(sql).toContain('current_charging=COALESCE(EXCLUDED.current_charging');
-    expect(values.slice(6)).toEqual([4,5,true,1,true,false]);
-    const empty=client();await mergeHeartbeat(empty as never,'imei',new Date(),{},5);
-    expect((empty.query.mock.calls[1] as unknown as [string,unknown[]])[1].slice(8)).toEqual([null,null,null,null]);
+    expect(values.slice(6)).toEqual([4,true,1,true,false]);
+    const empty=client();await mergeHeartbeat(empty as never,'imei',new Date(),{});
+    expect((empty.query.mock.calls[1] as unknown as [string,unknown[]])[1].slice(7)).toEqual([null,null,null,null]);
   });
   it('a 0x12 location never writes terminal status; an alarm 0x16 does',async()=>{
     const base=decoder.decode(fixture('location'),new Date()).location!;
     const fresh=(location:typeof base)=>({...location,serverReceivedAt:new Date(),trackerTimestamp:new Date()});
-    const plain=client();await mergeCurrentLocation(plain as never,'d',fresh(base),5);
+    const plain=client();await mergeCurrentLocation(plain as never,'d',fresh(base),null);
     expect(plain.query).toHaveBeenCalledTimes(1);
     expect(String((plain.query.mock.calls as unknown as unknown[][])[0][0])).not.toContain('current_charging');
-    const withStatus=client();await mergeCurrentLocation(withStatus as never,'d',fresh(decoder.decode(alarm(0x44,5,3),new Date()).location!),5);
+    const withStatus=client();await mergeCurrentLocation(withStatus as never,'d',fresh(decoder.decode(alarm(0x44,5,3),new Date()).location!),null);
     expect(withStatus.query).toHaveBeenCalledTimes(2);
     expect((withStatus.query.mock.calls as unknown as unknown[][])[1][1]).toEqual(expect.arrayContaining([true,5]));
   });

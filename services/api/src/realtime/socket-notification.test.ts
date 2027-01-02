@@ -26,6 +26,8 @@ describe('realtime alert isolation',()=>{
   await expect.poll(async()=> (await server!.in(['user:owner','user:outsider','user:without-notifications']).fetchSockets()).length).toBe(3);
   await publishVehicleNotification(server,'bike',{id:'one',eventType:'VEHICLE_RUNNING',message:'Vehicle HRTY6789 has started.'});
   await expect.poll(()=>received).toEqual(['owner:Vehicle HRTY6789 has started.']);
+  await publishVehicleNotification(server,'bike',{id:'two',eventType:'VEHICLE_UNREACHABLE',message:'Vehicle HRTY6789 is unreachable.'});
+  await expect.poll(()=>received).toEqual(['owner:Vehicle HRTY6789 has started.','owner:Vehicle HRTY6789 is unreachable.']);
  });
  it('delivers parking movement and repeated reminders to sessions connected before vehicle registration',async()=>{
   let vehicleRegistered=false,notificationsAllowed=true;

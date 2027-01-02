@@ -23,12 +23,13 @@ if(Platform.OS==='android'&&isNativePushAvailable()&&!TaskManager.isTaskDefined(
  if(error||!data)return;
  const task=data as {data?:unknown;notification?:{request?:{content?:{data?:unknown}}}};
  const alert=parsePushVehicleAlert(task.notification?.request?.content?.data)??parsePushVehicleAlert(task.data);
- if(!alert?.voiceOnly||AppState.currentState==='active')return;
+ // Android can deliver both the visible push and its data-only companion.
+ // Claim the shared event ID once, and never speak a notification tap.
+ if(!alert||AppState.currentState==='active')return;
+ if(!alert.voiceOnly&&(!alert.speakVehicle||task.notification))return;
  const saved=JSON.parse(await AsyncStorage.getItem(PUSH_SESSION)??'null');
  const auth=JSON.parse(await tokenStorage.getItem('fleet.auth.tokens')??'null');
  if(!saved?.enabled||!saved.voice||saved.userId!==alert.userId||!auth?.sessionKey||saved.sessionKey!==auth.sessionKey)return;
- // Let the bundled fallback announcement finish before reading the plate.
- await new Promise(resolve=>setTimeout(resolve,3000));
  const speech=backgroundSpeech.catch(()=>{}).then(async()=>{
   const latest=JSON.parse(await AsyncStorage.getItem(PUSH_SESSION)??'null');
   const latestAuth=JSON.parse(await tokenStorage.getItem('fleet.auth.tokens')??'null');

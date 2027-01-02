@@ -14,6 +14,9 @@ import {voiceQueue,stopVoice} from './voice';
 import {config} from '../../constants/config';
 import {prepareIosVehicleSounds} from './ios-sounds';
 import {playParkingAlarm,stopParkingAlarm} from './parking-sound';
+import {playVehicleChime} from './chime';
+
+const stateEvents=new Set(['VEHICLE_IDLE','VEHICLE_RUNNING','VEHICLE_STOPPED','VEHICLE_UNREACHABLE']);
 
 export function startNotificationRuntime(queryClient?:QueryClient){
  if(config.demoMode)return()=>{};
@@ -102,6 +105,7 @@ export function startNotificationRuntime(queryClient?:QueryClient){
    const previous=useNotificationStore.getState().alert;
    if(isParkingWarning(alert)||alert.eventType==='PARKING_RETURNED'&&previous?.vehicleId===alert.vehicleId){stopVoice();stopParkingAlarm();}
    useNotificationStore.getState().show(alert);
+   if(settings.sound&&stateEvents.has(alert.eventType))playVehicleChime();
    // Routine state announcements must not talk over an urgent parking siren.
    if(!isParkingWarning(alert)&&isParkingWarning(useNotificationStore.getState().alert??alert))return;
    if(settings.vibration)Vibration.vibrate([0,250,100,250]);
@@ -134,7 +138,7 @@ export function startNotificationRuntime(queryClient?:QueryClient){
    const alert=parsePushVehicleAlert(notification.request.content.data);
    const visible=Boolean(alert&&!alert.voiceOnly&&auth.sessionKey&&settings.alertNotification&&saved?.sessionKey===auth.sessionKey&&saved.userId===alert.userId);
    return {shouldShowBanner:false,shouldShowList:visible,
-    shouldPlaySound:visible&&settings.sound&&!settings.voiceAssistance,shouldSetBadge:false};
+    shouldPlaySound:visible&&settings.sound&&!settings.voiceAssistance&&!stateEvents.has(alert?.eventType??''),shouldSetBadge:false};
   }});
   const listener=Notifications.addNotificationReceivedListener(notification=>{
    if(notification.request.content.data?.localAlert)return;

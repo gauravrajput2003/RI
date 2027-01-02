@@ -12,10 +12,15 @@ describe('mobile vehicle push messages',()=>{
  });
  it('keeps OS push reliable and separates Android headless voice without iOS background promises',()=>{
   const device={expo_token:'ExponentPushToken[test]',platform:'android',sound:false,vibration:false,voice:true,user_id:'owner'};
-  const messages=pushMessages(device,{id:'event',message:'Vehicle stopped'});
+  const payload={id:'event',vehicleNumber:'HY12AY1010',...stateAlert('STOPPED','HY12AY1010')};
+  const messages=pushMessages(device,payload);
   expect(messages).toHaveLength(2);
-  expect(messages[0]).toMatchObject({body:'Vehicle stopped',channelId:'vehicle-voice-running-quiet',sound:'vehicle_running.wav',ttl:300,data:{id:'event',userId:'owner'}});
-  expect(messages[1]).toMatchObject({data:{voiceOnly:true,id:'event'}});
+  expect(messages[0]).toMatchObject({body:'Vehicle HY12AY1010 has stopped.',channelId:'vehicle-alerts-silent-quiet',sound:undefined,ttl:300,data:{...payload,userId:'owner',speakVehicle:true}});
+  expect(messages[1]).toMatchObject({data:{...payload,voiceOnly:true}});
+  for(const state of ['MOVING','IDLE','STOPPED']){
+   const [push]=pushMessages({...device,sound:true,vibration:true},{...payload,...stateAlert(state,'HY12AY1010')});
+   expect(push).toMatchObject({channelId:'vehicle-alerts-sound-vibrate',sound:'default'});
+  }
   expect(messages[1]).not.toHaveProperty('body');
   expect(pushMessages({...device,platform:'ios'},{id:'event'})).toHaveLength(1);
   expect(pushMessages({...device,voice:false},{id:'event'})).toHaveLength(1);
@@ -24,6 +29,7 @@ describe('mobile vehicle push messages',()=>{
   const device={expo_token:'ExpoPushToken[test]',platform:'ios',sound:true,vibration:true,voice:true,user_id:'owner',voice_vehicles:['bike-id']};
   const payload={vehicleId:'bike-id',vehicleNumber:'AB12 CD3456',eventType:'VEHICLE_STOPPED'};
   expect(pushMessages(device,payload)[0].sound).toBe('vehicle-bike-id-ab12cd3456-vehicle_stopped.caf');
+  expect(pushMessages(device,{...payload,eventType:'VEHICLE_UNREACHABLE'})[0].sound).toBe('vehicle-bike-id-ab12cd3456-vehicle_unreachable.caf');
   expect(pushMessages({...device,voice_vehicles:[]},payload)[0].sound).toBe('vehicle_stopped.wav');
  });
 });

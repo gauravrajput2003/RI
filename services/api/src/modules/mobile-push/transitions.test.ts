@@ -9,7 +9,7 @@ vi.mock('../../config/env.js',()=>({env:{PACKET_UNREACHABLE_TIMEOUT_SECONDS:600}
 vi.mock('../../lib/logger.js',()=>({logger:{warn:vi.fn()}}));
 import {collectMotionTransitions,collectPowerCuts,collectTransitions,flushPushOutbox} from './service.js';
 import {activityQuery,vehicleActivityJoin} from '../vehicles/activity.js';
-import {processUnreachableVehicles,processVehicleTelemetry} from '../alerts/engine.js';
+import {processVehicleTelemetry} from '../alerts/engine.js';
 const user=randomUUID(),vehicle=randomUUID(),device=randomUUID(),phone=randomUUID();
 beforeAll(async()=>{
  state.db=new PGlite();
@@ -118,6 +118,17 @@ it('does not replay a transition that happened before alerts were enabled',async
  const emit=vi.fn();await collectMotionTransitions(emit);expect(emit).not.toHaveBeenCalled();
 });
 
+it('announces idle, start, idle, restart and stop once each',async()=>{
+ const emit=vi.fn();
+ for(const [stateName,ignition] of [['IDLE',true],['IDLE',true],['MOVING',true],['IDLE',true],['MOVING',true],['STOPPED',false],['STOPPED',false]]){
+  await state.db!.query('UPDATE device_status SET state=$1,current_ignition=$2,current_speed=0',[stateName,ignition]);
+ }
+ await collectMotionTransitions(emit);
+ expect(emit.mock.calls.map(call=>call[1].message)).toEqual([
+  'Vehicle TEST-42 is idle.','Vehicle TEST-42 has started.','Vehicle TEST-42 is idle.',
+  'Vehicle TEST-42 has started.','Vehicle TEST-42 has stopped.'
+ ]);
+});
 it.each([['IDLE','VEHICLE_IDLE'],['STOPPED','VEHICLE_STOPPED'],['MOVING','VEHICLE_RUNNING']])('queues one recovery push when packet traffic resumes in %s',async(stateName,eventType)=>{
  const emit=vi.fn();
  await state.db!.query("UPDATE devices SET last_seen_at=now()-interval '11 minutes'");
@@ -129,12 +140,14 @@ it.each([['IDLE','VEHICLE_IDLE'],['STOPPED','VEHICLE_STOPPED'],['MOVING','VEHICL
  await collectMotionTransitions(emit);
  await collectTransitions(emit);
  expect(emit).toHaveBeenCalledOnce();
- expect(emit).toHaveBeenCalledWith(user,expect.objectContaining({eventType,message:expect.stringContaining('Tracker is back online.')}));
+ const message=stateName==='IDLE'?'Vehicle TEST-42 is idle.':stateName==='MOVING'?'Vehicle TEST-42 has started.':'Vehicle TEST-42 has stopped.';
+ expect(emit).toHaveBeenCalledWith(user,expect.objectContaining({eventType,message}));
  const fetcher=vi.fn<typeof fetch>().mockImplementation(async()=>new Response(JSON.stringify({data:[{status:'ok'}]})));
  await flushPushOutbox(fetcher);
  const pushes=fetcher.mock.calls.map(call=>JSON.parse(String(call[1]?.body))[0]);
  expect(pushes.filter(push=>push.data.eventType===eventType)).toEqual([
-  expect.objectContaining({body:expect.stringContaining('Tracker is back online.'),sound:expect.stringMatching(/^vehicle_.*\.wav$/)}),
+  expect.objectContaining({body:message,sound:'default',
+   data:expect.objectContaining({speakVehicle:true,vehicleNumber:'TEST-42'})}),
  ]);
 });
 
@@ -179,27 +192,25 @@ it('keeps old GPS parked through a 170-second heartbeat gap, alerts once after a
  await collectTransitions(emit);
  expect(emit).not.toHaveBeenCalled();
  await state.db!.query("UPDATE devices SET last_seen_at=now()-interval '11 minutes'");
- await collectTransitions(emit);
+ const web=vi.fn().mockResolvedValue(undefined);
+ await collectTransitions(emit,web);
+ expect(web).toHaveBeenCalledWith(vehicle,expect.objectContaining({message:'Vehicle TEST-42 is unreachable.'}));
  vi.resetModules();
  const restarted=await import('./service.js');
- await restarted.collectTransitions(emit);
+ await restarted.collectTransitions(emit,web);
+ expect(web).toHaveBeenCalledTimes(2);
  expect(emit.mock.calls.map(call=>call[1].vehicleNumber).sort()).toEqual(['TEST-42','TEST-43']);
  expect(emit.mock.calls.every(call=>call[1].eventType==='VEHICLE_UNREACHABLE')).toBe(true);
- const {rows:[config]}=await state.db!.query<{id:string}>("INSERT INTO alert_configurations(owner_id,name,mapping_type,mapping_value,created_by) VALUES($1,'Offline','VEHICLE',$2,$1) RETURNING id",[user,vehicle]);
- await state.db!.query("INSERT INTO alert_configuration_events(alert_id,event_type) VALUES($1,'VEHICLE_UNREACHABLE')",[config.id]);
- expect(await processUnreachableVehicles()).toEqual([expect.objectContaining({id:emit.mock.calls.find(call=>call[1].vehicleId===vehicle)![1].id})]);
  expect((await state.db!.query("SELECT id FROM notification_history WHERE event_type='VEHICLE_UNREACHABLE'")).rows).toHaveLength(2);
  expect(await readStatus()).toMatchObject({state:'OFFLINE',unreachable:true});
  await state.db!.query("UPDATE devices SET last_seen_at=now() WHERE id=$1",[device]);
  await collectTransitions(emit);
- expect(await processUnreachableVehicles()).toEqual([]);
  expect(await readStatus()).toMatchObject({state:'STOPPED',unreachable:false,gps_stale:true,last_gps_at:oldGps});
  expect((await state.db!.query('SELECT state FROM mobile_vehicle_transitions WHERE vehicle_id=$1',[vehicle])).rows[0]).toMatchObject({state:'STOPPED'});
  await state.db!.query("UPDATE devices SET last_seen_at=now()-interval '11 minutes' WHERE id=$1",[device]);
  await collectTransitions(emit);
  await collectTransitions(emit);
  expect(emit).toHaveBeenCalledTimes(4);
- expect(await processUnreachableVehicles()).toHaveLength(1);
  const fetcher=vi.fn(async(_url:RequestInfo|URL,_options?:RequestInit)=>new Response(JSON.stringify({data:[{status:'ok'}]}),{status:200}));
  await flushPushOutbox(fetcher);
  const data=JSON.parse(fetcher.mock.calls[0][1]!.body as string);

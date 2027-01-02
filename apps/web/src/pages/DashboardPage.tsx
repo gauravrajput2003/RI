@@ -84,7 +84,12 @@ export function DashboardPage(){
  },[]);
  const clients=useQuery({queryKey:['dashboard-client-options'],enabled:manager,queryFn:async()=>(await api.get<Envelope<(Owner&{owner_id?:string})[]>>('/client-options')).data.data});
  const query=useQuery({queryKey:['fleet',status,deferred,page,clientId],refetchInterval:15000,queryFn:async()=>{const {data}=await api.get<FleetResponse>('/dashboard/vehicles',{params:{status,search:deferred,page,pageSize:25,clientId:clientId||undefined}});return data}});
- useEffect(()=>{const token=getTokens()?.accessToken;if(!token)return;const base=(import.meta.env.VITE_SOCKET_URL||import.meta.env.VITE_API_URL||'http://localhost:3000').replace(/\/api\/v1\/?$/,'');const socket=io(base,{auth:{token},transports:['websocket']});socket.on('vehicle:location',(payload:Partial<FleetVehicle>&{vehicleId?:string;gps_valid?:boolean})=>{client.setQueriesData<FleetResponse>({queryKey:['fleet']},old=>old?{...old,data:old.data.map(vehicle=>vehicle.id===(payload.vehicleId||payload.id)?mergeDashboardTelemetry(vehicle,payload):vehicle)}:old)});return()=>{socket.disconnect()}},[client]);
+ useEffect(()=>{const token=getTokens()?.accessToken;if(!token)return;const base=(import.meta.env.VITE_SOCKET_URL||import.meta.env.VITE_API_URL||'http://localhost:3000').replace(/\/api\/v1\/?$/,'');const socket=io(base,{auth:{token},transports:['websocket']});let refresh:number|undefined;
+ socket.on('vehicle:status',()=>{
+  if(refresh!==undefined)return;
+  refresh=window.setTimeout(()=>{refresh=undefined;void client.invalidateQueries({queryKey:['fleet']},{cancelRefetch:false});},150);
+ });
+ socket.on('vehicle:location',(payload:Partial<FleetVehicle>&{vehicleId?:string;gps_valid?:boolean})=>{client.setQueriesData<FleetResponse>({queryKey:['fleet']},old=>old?{...old,data:old.data.map(vehicle=>vehicle.id===(payload.vehicleId||payload.id)?mergeDashboardTelemetry(vehicle,payload):vehicle)}:old)});return()=>{window.clearTimeout(refresh);socket.disconnect()}},[client]);
  useEffect(()=>{if(!resizing)return;const move=(event:PointerEvent)=>{const bounds=workspaceRef.current?.getBoundingClientRect();if(!bounds)return;setSplitPercent(Math.max(30,Math.min(70,((event.clientX-bounds.left)/bounds.width)*100)))};const stop=()=>setResizing(false);window.addEventListener('pointermove',move);window.addEventListener('pointerup',stop,{once:true});return()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',stop)}},[resizing]);
 
  const effectiveMode=compact?(panelMode==='map'?'map':'table'):panelMode;

@@ -32,7 +32,7 @@ export async function persist(location:NormalizedLocation){
    if(ignition)metadata={...metadata,observedIgnition:ignition.heartbeat_ignition};
   }
   await client.query('INSERT INTO locations(device_id,vehicle_id,tracker_timestamp,server_received_at,latitude,longitude,position,speed,course,ignition,satellites,gps_valid,battery_percent,battery_voltage,gsm_signal,odometer,ac,door,relay,protocol,metadata) VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $5::double precision IS NULL OR $6::double precision IS NULL THEN NULL ELSE ST_SetSRID(ST_MakePoint($6,$5),4326)::geography END,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)',[deviceId,vehicleId,location.trackerTimestamp,location.serverReceivedAt,location.latitude,location.longitude,location.speed,location.course,location.ignition,location.satellites,location.gpsValid,location.batteryPercent,location.batteryVoltage,location.gsmSignal,location.odometer,location.ac,location.door,location.relay,location.protocol,metadata]);
-  const state=await mergeCurrentLocation(client,deviceId,location,env.MOVEMENT_THRESHOLD_KPH);
+  const state=await mergeCurrentLocation(client,deviceId,location,vehicleId?assignment.rows[0].assigned_at:null);
   const {trackerTimestamp,serverReceivedAt}=location;
   if(location.protocol==='GT06'&&(!trackerTimestamp||Math.abs(+serverReceivedAt-+trackerTimestamp)<=120000)){
    // Use the alarm's sample time so a retransmission cannot undo a newer reconnection report.
@@ -45,11 +45,11 @@ export async function persist(location:NormalizedLocation){
  finally{client.release();}
 }
 export async function markHeartbeat(identity:string,at:Date,metadata:Record<string,unknown>={}){
- if(typeof metadata.externalPower!=='boolean')return mergeHeartbeat(pool,identity,at,metadata,env.MOVEMENT_THRESHOLD_KPH);
+ if(typeof metadata.externalPower!=='boolean')return mergeHeartbeat(pool,identity,at,metadata);
  const client=await pool.connect();
  try{
   await client.query('BEGIN');
-  const result=await mergeHeartbeat(client,identity,at,metadata,env.MOVEMENT_THRESHOLD_KPH);
+  const result=await mergeHeartbeat(client,identity,at,metadata);
   const device=(await client.query<{id:string}>("SELECT id FROM devices WHERE identity_type='IMEI' AND identity_value=$1 AND active AND deleted_at IS NULL",[identity])).rows[0];
   if(device)await recordExternalPower(client,device.id,at,metadata);
   await client.query('COMMIT');

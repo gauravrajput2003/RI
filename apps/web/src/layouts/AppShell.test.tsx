@@ -64,4 +64,9 @@ it('shows live vehicle transitions once, speaks after opt-in, and reconnects wit
  expect(within(panel).getByText(stopped.message)).toBeVisible();
  expect(within(panel).getAllByRole('listitem')).toHaveLength(2);
  expect(speak.mock.calls.map(call=>call[0].text)).toEqual(['Vehicle voice alerts enabled.','Vehicle H R T Y 6 7 8 9 has stopped.']);
+ const offline={...idle,id:'offline',eventType:'VEHICLE_UNREACHABLE',message:'Vehicle HRTY6789 is unreachable.'};
+ act(()=>{receiveAfterRefresh(offline);receiveAfterRefresh(offline)});
+ expect(within(panel).getByText(offline.message)).toBeVisible();
+ expect(speak).toHaveBeenCalledTimes(3);
+ expect(speak.mock.calls[2][0].text).toBe('Vehicle H R T Y 6 7 8 9 is unreachable.');
 });

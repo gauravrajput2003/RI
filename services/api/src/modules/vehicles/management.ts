@@ -19,9 +19,9 @@ const fleetCte=`${userScopeCte}, fleet AS (
     CASE WHEN ds.updated_at>=a.assigned_at THEN ds.current_speed ELSE latest.speed END AS speed,latest.tracker_timestamp,latest.server_received_at,COALESCE(latest.address,last_address.address) AS address,CASE WHEN ds.state_since_at>=a.assigned_at THEN ds.state_since_at END AS status_since_at,
     today.today_distance_km,today.today_running_seconds,
     CASE WHEN NOT v.active THEN 'INACTIVE' WHEN d.id IS NULL THEN 'NEW'
-      WHEN activity.packet_clock_at IS NULL OR now()>${packetDeadline('activity.packet_clock_at','$2')} THEN 'UNREACHABLE'
+      WHEN activity.packet_clock_at IS NULL OR now()>=${packetDeadline('activity.packet_clock_at','$2')} THEN 'UNREACHABLE'
       WHEN ds.updated_at>=a.assigned_at AND ds.state='STOPPED' THEN 'STOPPED'
-      WHEN v.overspeed_limit IS NOT NULL AND COALESCE(CASE WHEN ds.updated_at>=a.assigned_at THEN ds.current_speed ELSE latest.speed END,0)>v.overspeed_limit THEN 'OVERSPEED'
+      WHEN ds.state='MOVING' AND v.overspeed_limit IS NOT NULL AND COALESCE(CASE WHEN ds.updated_at>=a.assigned_at THEN ds.current_speed ELSE latest.speed END,0)>v.overspeed_limit THEN 'OVERSPEED'
       WHEN ds.updated_at>=a.assigned_at AND ds.state='MOVING' THEN 'RUNNING' WHEN ds.updated_at>=a.assigned_at AND ds.state='IDLE' THEN 'IDLE' ELSE 'NEW' END AS fleet_status
   FROM vehicles v JOIN user_scope scope ON scope.id=v.owner_id AND v.deleted_at IS NULL
   JOIN users client ON client.id=v.owner_id LEFT JOIN users admin ON admin.id=CASE WHEN client.role='CLIENT' THEN client.owner_id WHEN client.role='ADMIN' THEN client.id END AND admin.role='ADMIN'

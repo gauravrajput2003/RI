@@ -13,11 +13,6 @@ export function stateAlert(state:string,vehicleNumber:string) {
  const eventTypes:Record<string,string>={MOVING:'VEHICLE_RUNNING',IDLE:'VEHICLE_IDLE',STOPPED:'VEHICLE_STOPPED'};
  return messages[state]?{message:messages[state],eventType:eventTypes[state]}:null;
 }
-function reconnectionAlert(state:string,vehicleNumber:string) {
- const alert=stateAlert(state,vehicleNumber);
- return {eventType:alert?.eventType??'VEHICLE_ONLINE',
-  message:alert?`Tracker is back online. ${alert.message}`:`Tracker for vehicle ${vehicleNumber} is back online.`};
-}
 export const refreshHash=(token:string)=>createHash('sha256').update(token).digest('hex');
 
 // Recheck ownership, active login and notification permission at delivery time.
@@ -39,12 +34,12 @@ export async function recipients(vehicleId:string) {
 }
 
 export async function collectTransitions(emit:(userId:string,payload:Record<string,unknown>)=>void,
- publishRecovery:(vehicleId:string,payload:Record<string,unknown>)=>Promise<void>=async()=>{}) {
+ publishState:(vehicleId:string,payload:Record<string,unknown>)=>Promise<void>=async()=>{}) {
  const vehicles=await query<{id:string;vehicle_number:string;state:string;state_since_at:Date|null;last_seen_at:Date|null;assignment_id:string}>(`
  WITH current_states AS (
   SELECT v.id,v.vehicle_number,activity.last_seen_at,activity.active_assignment_id AS assignment_id,
-    CASE WHEN now()>clock.deadline THEN 'UNREACHABLE' ELSE COALESCE(activity.activity_state::text,'ONLINE') END state,
-    CASE WHEN now()>clock.deadline THEN clock.deadline ELSE activity.status_since_at END state_since_at
+    CASE WHEN now()>=clock.deadline THEN 'UNREACHABLE' ELSE COALESCE(activity.activity_state::text,'ONLINE') END state,
+    CASE WHEN now()>=clock.deadline THEN clock.deadline ELSE activity.status_since_at END state_since_at
   FROM vehicles v ${vehicleActivityJoin}
   CROSS JOIN LATERAL (SELECT ${packetDeadline('activity.packet_clock_at','$1')} AS deadline) clock
   WHERE v.active AND v.deleted_at IS NULL AND clock.deadline IS NOT NULL
@@ -67,19 +62,20 @@ export async function collectTransitions(emit:(userId:string,payload:Record<stri
    const eventTime=unreachable?vehicle.state_since_at:vehicle.last_seen_at;
    const targets=devices.filter(device=>eventTime&&+new Date(device.enabled_at)<=+eventTime);
    if(!unreachable){
-    const alert=reconnectionAlert(vehicle.state,vehicle.vehicle_number);
+    const alert=stateAlert(vehicle.state,vehicle.vehicle_number);
+    if(!alert)return null;
     if(!eventTime||Date.now()-+eventTime>300000)return null;
     const payload={id:randomUUID(),vehicleId:vehicle.id,vehicleNumber:vehicle.vehicle_number,
      assignmentId:vehicle.assignment_id,...alert,occurredAt:eventTime.toISOString()};
     return queueVehicleAlert(client,'recovery',sequence,payload,targets);
    }
    const payload={id:randomUUID(),vehicleId:vehicle.id,vehicleNumber:vehicle.vehicle_number,eventType:'VEHICLE_UNREACHABLE',
-    message:`Vehicle ${vehicle.vehicle_number} is unreachable. No packets received for ${env.PACKET_UNREACHABLE_TIMEOUT_SECONDS} seconds.`,occurredAt:new Date().toISOString()};
+    message:`Vehicle ${vehicle.vehicle_number} is unreachable.`,occurredAt:new Date().toISOString()};
    return queueVehicleAlert(client,'state',sequence,payload,targets,new Date(vehicle.state_since_at!));
   });
   if(result){
    for(const userId of result.users)emit(userId,result.payload);
-   if(!unreachable)await publishRecovery(vehicle.id,result.payload).catch(error=>logger.warn({err:error},'Live tracker recovery notification delivery failed'));
+   await publishState(vehicle.id,result.payload).catch(error=>logger.warn({err:error},'Live tracker state notification delivery failed'));
   }
  }
 }
@@ -99,7 +95,7 @@ export async function collectMotionTransitions(
    const event=(await client.query<MotionEvent>(`
     SELECT e.*,v.id AS vehicle_id,v.vehicle_number,activity.last_seen_at,
       a.id=activity.active_assignment_id AND a.unassigned_at IS NULL AND activity.activity_active
-      AND v.deleted_at IS NULL AND now()<=${packetDeadline('activity.packet_clock_at','$2')} AS deliver
+      AND v.deleted_at IS NULL AND now()<${packetDeadline('activity.packet_clock_at','$2')} AS deliver
     FROM live_vehicle_status_events e JOIN vehicle_device_assignments a ON a.id=e.assignment_id
     JOIN vehicles v ON v.id=a.vehicle_id ${vehicleActivityJoin}
     WHERE e.id=$1 AND e.processed_at IS NULL FOR UPDATE OF e SKIP LOCKED`,[id,env.PACKET_UNREACHABLE_TIMEOUT_SECONDS])).rows[0];
@@ -109,11 +105,10 @@ export async function collectMotionTransitions(
    const at=event.occurred_at.toISOString();
    const status={vehicle_id:event.vehicle_id,state:event.state,ignition:event.current_ignition,current_speed:event.current_speed,
     status_since_at:at,status_checked_at:at,server_received_at:at,last_seen_at:event.last_seen_at?.toISOString()??null,unreachable:false};
-   if(!stateAlert(event.state,event.vehicle_number))return {status,notification:null};
-   const reconnected=await client.query(`UPDATE mobile_vehicle_transitions SET state=$2,updated_at=now()
-     WHERE vehicle_id=$1 AND state='UNREACHABLE' RETURNING vehicle_id`,[event.vehicle_id,event.state]);
-   const alert=reconnected.rows.length?reconnectionAlert(event.state,event.vehicle_number):stateAlert(event.state,event.vehicle_number);
-   if(!alert||(!reconnected.rows.length&&!stateAlert(event.previous_state,event.vehicle_number)))return {status,notification:null};
+   const alert=stateAlert(event.state,event.vehicle_number);
+   if(!alert)return {status,notification:null};
+   await client.query(`UPDATE mobile_vehicle_transitions SET state=$2,updated_at=now()
+     WHERE vehicle_id=$1 AND state='UNREACHABLE'`,[event.vehicle_id,event.state]);
    const targets=(await recipients(event.vehicle_id)).filter(device=>+new Date(device.enabled_at)<=+event.occurred_at);
    const payload={id:randomUUID(),vehicleId:event.vehicle_id,vehicleNumber:event.vehicle_number,assignmentId:event.assignment_id,...alert,occurredAt:at};
    return {status,notification:await queueVehicleAlert(client,'motion',event.id,payload,targets)};
@@ -179,14 +174,17 @@ export async function enqueueParkingPush(client:PoolClient,vehicleId:string,sequ
 }
 
 export function pushMessages(device:{expo_token:string|null;platform:string;sound:boolean;vibration:boolean;voice:boolean;user_id:string;voice_vehicles?:string[]},payload:Record<string,unknown>) {
- const data={...payload,userId:device.user_id};
+ const androidVoice=device.platform==='android'&&device.voice;
+ const data={...payload,userId:device.user_id,...(androidVoice?{speakVehicle:true}:{})};
  if(String(payload.eventType).startsWith('PARKING_'))return [{to:device.expo_token,title:'Parking Movement Alert',body:payload.message,data,sound:device.sound||device.voice?'default':undefined,channelId:`vehicle-alerts-${device.sound||device.voice?'sound':'silent'}-${device.vibration?'vibrate':'quiet'}`,priority:'high',ttl:120}];
  const kind=String(payload.eventType??'VEHICLE_RUNNING').replace('VEHICLE_','').toLowerCase();
  const genericSound=`vehicle_${kind}.wav`;
  const plate=String(payload.vehicleNumber??'').replace(/[^A-Za-z0-9]/g,'').slice(0,16).toLowerCase();
  const iosSound=`vehicle-${payload.vehicleId}-${plate}-${String(payload.eventType).toLowerCase()}.caf`;
- const bundledVoice=device.voice&&['running','idle','stopped'].includes(kind);
- const prepared=bundledVoice&&device.platform==='ios'&&device.voice_vehicles?.includes(String(payload.vehicleId));
+ // Android's bundled clips cannot name the vehicle. Use the regular channel
+ // for the notification tone and let the app speak the plate from the payload.
+ const prepared=device.platform==='ios'&&device.voice&&device.voice_vehicles?.includes(String(payload.vehicleId));
+ const bundledVoice=device.platform==='ios'&&device.voice&&(['running','idle','stopped'].includes(kind)||(kind==='unreachable'&&prepared));
  const sound=bundledVoice?(prepared?iosSound:genericSound):device.sound?'default':undefined;
  const channelId=bundledVoice?`vehicle-voice-${kind}-${device.vibration?'vibrate':'quiet'}`:`vehicle-alerts-${device.sound?'sound':'silent'}-${device.vibration?'vibrate':'quiet'}`;
  const title=payload.eventType==='VEHICLE_OVERSPEED'?'Vehicle Overspeed':payload.eventType==='BATTERY_DISCONNECTED'?`Battery Disconnected – Vehicle ${payload.vehicleNumber}`:payload.eventType==='VEHICLE_UNREACHABLE'?'Vehicle Unreachable':'Vehicle alert';
@@ -194,7 +192,7 @@ export function pushMessages(device:{expo_token:string|null;platform:string;soun
   data,sound,channelId,priority:'high',ttl:300}];
  // Separate silent headless event enables best-effort Android TTS without
  // sacrificing OS-rendered notification delivery if background JS is delayed.
- if(device.voice&&device.platform==='android')messages.push({to:device.expo_token,data:{...data,voiceOnly:true},priority:'high',ttl:300});
+ if(androidVoice)messages.push({to:device.expo_token,data:{...data,voiceOnly:true},priority:'high',ttl:300});
  return messages;
 }
 

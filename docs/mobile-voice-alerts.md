@@ -6,19 +6,27 @@ Enable **Settings → Alert Notification → Voice Assistance**. **Test voice** 
 an explicit test phrase without generating a vehicle event. Real transitions use
 the vehicle's saved registration number, not its IMEI.
 
-- Started: current device state becomes MOVING.
-- Idle: current device state becomes IDLE.
-- Stopped: current device state becomes STOPPED.
-- Initial login/current-state snapshots, reconnections, repeated packets, stale
+- Ignition on and stationary (yellow) announces “Vehicle <number> is idle.”
+- Confirmed displacement with ignition on (green) announces “Vehicle <number> has started.”
+  Two successive valid fixes must be outside the three-metre stationary radius.
+  Repeated sample timestamps, invalid fixes and speed alone cannot confirm movement.
+  The existing VEHICLE_RUNNING event code carries the started message.
+- Ignition off (red) announces “Vehicle <number> has stopped.” Pushing the vehicle
+  with the key off does not change this state.
+- Ten minutes without packets (blue) announces “Vehicle <number> is unreachable.”
+  A heartbeat counts as contact. Recovery announces the current state once.
+- Initial login/current-state snapshots, repeated unchanged packets, stale
   events, muted vehicles and revoked logins do not produce new voice announcements.
-- A server poll observes committed current state every five seconds. An event is
+- The server checks for committed motion transitions every 500 ms. An event is
   persisted in notification history and a push outbox; socket and push use the same
   event ID. Popup and voice deduplication are separate and persisted on the phone.
 - Foreground: one in-app banner and serialized speech of the actual plate.
-- Android closed/background: a bundled spoken state sound is played by the OS.
-  A separate high-priority data push also attempts full-plate TTS through a
-  background task. Doze/OEM restrictions/force-stop can prevent that task.
-- iPhone closed/background: the local VehicleVoice Expo module prepares three CAF
+- Android closed/background: the normal notification channel handles the tone.
+  The app reads the registration and alert from the incoming push. For motion
+  events, a separate high-priority data push gives the same speech task another
+  opportunity to run. Both deliveries share one event ID to prevent duplicate
+  speech. Android power restrictions or force-stop can prevent background speech.
+- iPhone closed/background: the local VehicleVoice Expo module prepares four CAF
   files per authorized vehicle in Library/Sounds while the app is open. The push
   references that actual vehicle's sound file, so iOS can speak the plate without
   running background JavaScript. New/renamed vehicles require foreground voice

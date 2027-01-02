@@ -168,7 +168,7 @@ describe('resource authorization with both customers persisted', () => {
     const now=new Date('2026-08-01T00:00:00Z');
     expect(deviceActivity(now,state,true,now)).toEqual({state,unreachable:false,status_checked_at:now.toISOString(),offline_at:'2026-08-01T00:10:00.000Z',unreachable_at:'2026-08-01T00:10:00.000Z'});
   });
-  it.each([[170000,'MOVING'],[599999,'MOVING'],[600000,'MOVING'],[600001,'OFFLINE'],[660000,'OFFLINE']] as const)('handles packet timeout boundary at %i ms', (age,state) => {
+  it.each([[170000,'MOVING'],[599999,'MOVING'],[600000,'OFFLINE'],[600001,'OFFLINE'],[660000,'OFFLINE']] as const)('handles packet timeout boundary at %i ms', (age,state) => {
     const now=new Date('2026-08-01T00:00:00Z');
     expect(deviceActivity(new Date(+now-age),'MOVING',true,now).state).toBe(state);
   });

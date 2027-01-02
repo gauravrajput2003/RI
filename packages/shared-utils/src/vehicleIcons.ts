@@ -56,14 +56,12 @@ const STATUSES:Record<string,IconStatus>={unknown:'unknown',online:'unknown',run
 const lookup=<T>(values:Record<string,T>,value:unknown)=>{const key=String(value??'').trim().toLowerCase();return Object.hasOwn(values,key)?values[key]:undefined;};
 export const normalizeType=(type?:string|null):IconType=>lookup(TYPES,type?.trim().toLowerCase().replace(/[_-]+/g,' ').replace(/\s+/g,' '))??'bike';
 type Telemetry={fleet_status?:string|null;status?:string|null;state?:string|null;speed?:number|string|null;current_speed?:number|null;ignition?:boolean|number|string|null;lastSeen?:string|null;last_seen_at?:string|null};
-export function getVehicleStatus(vehicle:Telemetry,offlineMins=30):IconStatus{
+export function getVehicleStatus(vehicle:Telemetry,offlineMins=10):IconStatus{
  const backend=lookup(STATUSES,vehicle.fleet_status??vehicle.status??vehicle.state);
  if(backend)return backend;
  const lastSeen=vehicle.lastSeen??vehicle.last_seen_at,seen=new Date(lastSeen??'').getTime();
  if(!lastSeen||!Number.isFinite(seen)||Date.now()-seen>=offlineMins*60000)return 'unreachable';
- const speed=vehicle.current_speed!==undefined?vehicle.current_speed:vehicle.speed;
- if(speed==null||!Number.isFinite(Number(speed))||Number(speed)<0)return 'unknown';
- if(Number(speed)>5)return 'running';
+ // Only a tracker-confirmed state can establish motion.
  if(vehicle.ignition===true||vehicle.ignition===1||vehicle.ignition==='on')return 'idle';
  if(vehicle.ignition===false||vehicle.ignition===0||vehicle.ignition==='off')return 'stopped';
  return 'unknown';

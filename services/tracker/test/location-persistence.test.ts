@@ -11,12 +11,13 @@ it('stores repeated receptions and keeps delayed positions outside a new assignm
  const client={query:(sql:string,values?:unknown[])=>db.query(sql.replaceAll('::geography','::point'),values),release:()=>{}};
  const connect=vi.spyOn(pool,'connect').mockImplementation(async()=>client as never);
  try{
-  for(const file of ['001_initial','002_current_device_state','023_device_state_since','035_device_terminal_status','036_vehicle_soft_delete','038_tracker_power_and_gps_receipt']){
+  for(const file of ['001_initial','002_current_device_state','023_device_state_since','035_device_terminal_status','036_vehicle_soft_delete','038_tracker_power_and_gps_receipt','042_confirm_vehicle_motion']){
    const sql=await readFile(new URL('../../../database/migrations/'+file+'.sql',import.meta.url),'utf8');
    await db.exec(sql.replace(/CREATE EXTENSION IF NOT EXISTS \w+;/g,'').replace(/geography\(Point,\s*4326\)/gi,'point').replace(/CREATE INDEX locations_position_gist[^;]+;/g,''));
   }
   await db.exec(`CREATE FUNCTION ST_MakePoint(double precision,double precision) RETURNS point LANGUAGE SQL AS 'SELECT point($1,$2)';
-    CREATE FUNCTION ST_SetSRID(point,integer) RETURNS point LANGUAGE SQL AS 'SELECT $1';`);
+    CREATE FUNCTION ST_SetSRID(point,integer) RETURNS point LANGUAGE SQL AS 'SELECT $1';
+    CREATE FUNCTION ST_DWithin(point,point,double precision) RETURNS boolean LANGUAGE SQL AS 'SELECT ($1 <-> $2)*111000 <= $3';`);
   await db.exec(await readFile(new URL('../../../database/migrations/039_tracker_ignition_observation.sql',import.meta.url),'utf8').then(sql=>sql.split('CREATE OR REPLACE FUNCTION')[0]));
   const owner=(await db.query<{id:string}>("INSERT INTO users(email,password_hash,role) VALUES('test@example.invalid','fixture','SUPER_ADMIN') RETURNING id")).rows[0].id;
   const vehicle=(await db.query<{id:string}>("INSERT INTO vehicles(owner_id,vehicle_number) VALUES($1,'TEST') RETURNING id",[owner])).rows[0].id;
@@ -51,5 +52,36 @@ it('stores repeated receptions and keeps delayed positions outside a new assignm
   expect((await db.query('SELECT state,current_ignition FROM device_status WHERE device_id=$1',[device])).rows)
    .toEqual([{state:'STOPPED',current_ignition:false}]);
   expect((await db.query('SELECT count(*)::int AS count FROM locations')).rows).toEqual(locationsBeforeHeartbeats);
+  const fix=(t:number,latitude:number,speed:number)=>persist({...point,latitude,longitude:76,gpsValid:true,speed,ignition:null,serverReceivedAt:at(t),trackerTimestamp:at(t)});
+  const readState=async()=> (await db.query<{state:string}>('SELECT state FROM device_status WHERE device_id=$1',[device])).rows[0].state;
+  await markHeartbeat(point.imei,at(517),{externalPower:true,ignition:true});
+  expect(await readState()).toBe('IDLE');
+  expect(await fix(518,28,0)).toMatchObject({state:'IDLE'});
+  expect(await fix(519,28,80)).toMatchObject({state:'IDLE'});
+  expect(await fix(520,28.000001,0)).toMatchObject({state:'IDLE'});
+  expect(await fix(521,28.0001,0)).toMatchObject({state:'IDLE'});
+  expect(await fix(521,28.0001,0)).toMatchObject({state:'IDLE'});
+  expect(await fix(522,28,0)).toMatchObject({state:'IDLE'});
+  expect(await fix(523,28.00005,0)).toMatchObject({state:'IDLE'});
+  await markHeartbeat(point.imei,at(524),{externalPower:true,ignition:true});
+  expect(await fix(525,28.00010,0)).toMatchObject({state:'MOVING'});
+  expect(await fix(526,28.00010,9)).toMatchObject({state:'IDLE'});
+  expect(await fix(527,28.00015,1)).toMatchObject({state:'IDLE'});
+  expect(await fix(528,28.00020,1)).toMatchObject({state:'MOVING'});
+  await markHeartbeat(point.imei,at(529),{externalPower:true,ignition:false});
+  expect(await readState()).toBe('STOPPED');
+  expect(await fix(530,28.001,50)).toMatchObject({state:'STOPPED'});
+  expect(await fix(531,28.002,50)).toMatchObject({state:'STOPPED'});
+  expect(await fix(532,28.003,50)).toMatchObject({state:'STOPPED'});
+  await markHeartbeat(point.imei,at(533),{externalPower:true,ignition:true});
+  expect(await fix(534,28,0)).toMatchObject({state:'IDLE'});
+  expect(await fix(535,28.00001,0)).toMatchObject({state:'IDLE'});
+  expect(await fix(536,28.00002,0)).toMatchObject({state:'IDLE'});
+  expect(await fix(537,28.00003,0)).toMatchObject({state:'IDLE'});
+  expect(await fix(538,28.00004,0)).toMatchObject({state:'MOVING'});
+  expect(await fix(539,28.00004,0)).toMatchObject({state:'IDLE'});
+  expect(await fix(540,28.0001,0)).toMatchObject({state:'IDLE'});
+  await persist({...point,serverReceivedAt:at(541),trackerTimestamp:at(541),gpsValid:false});
+  expect(await fix(542,28.0002,0)).toMatchObject({state:'IDLE'});
  }finally{connect.mockRestore();await pool.end();await db.close();vi.unstubAllEnvs();}
 },30000);

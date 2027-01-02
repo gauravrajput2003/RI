@@ -6,7 +6,16 @@ import {io} from 'socket.io-client';
 import {getTokens} from '../../lib/auth';
 
 type LiveAlert={id:string;message:string;eventType?:string;vehicleNumber?:string};
-const motionTypes=new Set(['VEHICLE_RUNNING','VEHICLE_IDLE','VEHICLE_STOPPED']);
+const motionTypes=new Set(['VEHICLE_RUNNING','VEHICLE_IDLE','VEHICLE_STOPPED','VEHICLE_UNREACHABLE']);
+function chime(context:AudioContext){
+  const tone=context.createOscillator(),gain=context.createGain(),now=context.currentTime;
+  tone.frequency.value=880;
+  gain.gain.setValueAtTime(0.15,now);
+  gain.gain.exponentialRampToValueAtTime(0.001,now+0.2);
+  tone.connect(gain).connect(context.destination);
+  tone.start(now);
+  tone.stop(now+0.2);
+}
 const subscribeToSession=(notify:()=>void)=>{
   window.addEventListener('fleet-session',notify);
   return ()=>window.removeEventListener('fleet-session',notify);
@@ -29,6 +38,7 @@ export function LiveNotifications(){
   const [recent,setRecent]=useState<LiveAlert[]>([]);
   const [toasts,setToasts]=useState<LiveAlert[]>([]);
   const voiceEnabled=useRef(false);
+  const audio=useRef<AudioContext|null>(null);
   const seen=useRef(new Set<string>());
   const toastTimers=useRef(new Map<string,number>());
   const historyTimer=useRef<number|undefined>(undefined);
@@ -42,6 +52,8 @@ export function LiveNotifications(){
       window.clearTimeout(historyTimer.current);
       historyTimer.current=undefined;
       if(voiceEnabled.current)window.speechSynthesis.cancel();
+      void audio.current?.close();
+      audio.current=null;
     };
   },[]);
 
@@ -69,6 +81,7 @@ export function LiveNotifications(){
         void cache.invalidateQueries({queryKey:['notifications']},{cancelRefetch:false});
       },750);
       if(voiceEnabled.current&&eventType&&motionTypes.has(eventType)){
+        if(audio.current?.state==='running')chime(audio.current);
         const spoken=typeof vehicleNumber==='string'&&vehicleNumber
           ? message.replace(vehicleNumber,vehicleNumber.replace(/\s/g,'').split('').join(' ')) : message;
         speak(spoken);
@@ -87,7 +100,13 @@ export function LiveNotifications(){
   function toggleVoice(){
     voiceEnabled.current=!voiceEnabled.current;
     setVoice(voiceEnabled.current);
-    if(voiceEnabled.current)speak('Vehicle voice alerts enabled.');
+    if(voiceEnabled.current){
+      if(window.AudioContext){
+        audio.current??=new AudioContext();
+        void audio.current.resume().catch(()=>{});
+      }
+      speak('Vehicle voice alerts enabled.');
+    }
     else window.speechSynthesis.cancel();
   }
 
